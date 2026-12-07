@@ -164,8 +164,9 @@
                     Visibility="{Binding IsJavaSchematicTarget, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
                 <DockPanel>
                     <TextBlock Text="☕ Java Edition:" FontSize="11" FontWeight="Bold" Foreground="#FDCB6E" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBlock Text="Target: Sponge Schematic (.schem) with full Block State fidelity &amp; VarInt encoding"
-                               Foreground="#D0D0E0" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left" Text="Longest edge (blocks, 0 = original)" Foreground="#D0D0E0" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding SchematicLongestEdge}" Width="36" Foreground="White" TextAlignment="Right" />
+                    <Slider Margin="8,0" Minimum="0" Maximum="512" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SchematicLongestEdge}" />
                 </DockPanel>
             </Border>
 

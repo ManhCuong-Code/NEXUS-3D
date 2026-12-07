@@ -102,6 +102,70 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task ResizeSchematic_InterpolatesCornerWithoutFillingTheWholeNotch()
+    {
+        var input = Path.Combine(_tempDirectory, "corner.geo.json");
+        await File.WriteAllTextAsync(input, """
+            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.corner"},"bones":[{"name":"root","cubes":[
+            {"origin":[-2,0,0],"size":[2,1,1],"uv":[0,0]},
+            {"origin":[-1,1,0],"size":[1,1,1],"uv":[0,0]}]}]}]}
+            """);
+        var original = Path.Combine(_tempDirectory, "corner.schem");
+        var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, original, ModelFormatType.BedrockGeometry, ModelFormatType.Schematic));
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var enlarged = Path.Combine(_tempDirectory, "corner-8.schem");
+        result = await _pipeline.ExecuteAsync(new ConversionRequest(original, enlarged, ModelFormatType.Schematic, ModelFormatType.Schematic,
+            Options: new ConversionOptions { SchematicLongestEdge = 8 }));
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var stream = File.OpenRead(enlarged);
+        var doc = await new NEXUS3D.Formats.Schematic.Sponge.SpongeSchematicReader().ReadAsync(stream);
+        bool IsAir(int x, int y) => doc.Palette.EntriesByIndex[doc.BlockIndices[x + doc.Dimensions.Width * doc.Dimensions.Length * y]].BlockState.IsAir;
+        Assert.False(IsAir(4,4));
+        Assert.True(IsAir(7,7));
+    }
+
+    [Fact]
+    public async Task ResizeSchematic_UsesTextureFootprintAndRetainsProportions()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1)) return;
+        var input = Path.Combine(_tempDirectory, "patch.geo.json");
+        await File.WriteAllTextAsync(input, """
+            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.patch","texture_width":4,"texture_height":4},
+            "bones":[{"name":"root","cubes":[{"origin":[0,0,0],"size":[2,1,1],"uv":{
+            "north":{"uv":[0,0],"uv_size":[4,4]},"south":{"uv":[0,0],"uv_size":[4,4]},
+            "east":{"uv":[0,0],"uv_size":[4,4]},"west":{"uv":[0,0],"uv_size":[4,4]},
+            "up":{"uv":[0,0],"uv_size":[4,4]},"down":{"uv":[0,0],"uv_size":[4,4]}}}]}]}]}
+            """);
+        using (var png = new System.Drawing.Bitmap(4,4))
+        {
+            for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+                png.SetPixel(x,y,System.Drawing.Color.FromArgb(x == 2 && y == 2 ? 0 : 255,142,32,32));
+            png.Save(Path.Combine(_tempDirectory, "patch.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        string output = Path.Combine(_tempDirectory, "original.schem");
+        var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, output, ModelFormatType.BedrockGeometry,
+            ModelFormatType.Schematic, Options: new ConversionOptions { SchematicLongestEdge = 2 }));
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var reader = new NEXUS3D.Formats.Schematic.Sponge.SpongeSchematicReader();
+        foreach (int edge in new[] { 2, 8, 4 })
+        {
+            if (edge != 2)
+            {
+                string resized = Path.Combine(_tempDirectory, $"size-{edge}.schem");
+                result = await _pipeline.ExecuteAsync(new ConversionRequest(output, resized, ModelFormatType.Schematic,
+                    ModelFormatType.Schematic, Options: new ConversionOptions { SchematicLongestEdge = edge }));
+                Assert.True(result.IsSuccess, result.ErrorMessage);
+                output = resized;
+            }
+            using var stream = File.OpenRead(output);
+            var doc = await reader.ReadAsync(stream);
+            Assert.Equal((edge, edge/2, edge/2), (doc.Dimensions.Width,doc.Dimensions.Height,doc.Dimensions.Length));
+            Assert.All(doc.BlockIndices, index => Assert.Equal("red_concrete", doc.Palette.EntriesByIndex[index].BlockState.Name));
+        }
+    }
+
+    [Fact]
     public async Task BatchConvert_MultipleModels_Concurrently_SucceedsAll()
     {
         string file1 = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "voxel_nexus_v1.json"));

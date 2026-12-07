@@ -42,6 +42,9 @@ public sealed partial class ConvertModelDialogViewModel : ObservableObject
     [ObservableProperty]
     private bool _exportAsResourcePack;
 
+    [ObservableProperty]
+    private int _schematicLongestEdge;
+
     partial void OnExportAsResourcePackChanged(bool value)
     {
         UpdateDefaultDestinationPath();
@@ -228,7 +231,7 @@ public sealed partial class ConvertModelDialogViewModel : ObservableObject
                 TargetFilePath: DestinationFilePath,
                 SourceFormat: SourceFormat,
                 TargetFormat: SelectedTarget.FormatType,
-                Options: ConversionOptions.Default);
+                Options: new ConversionOptions { SchematicLongestEdge = SchematicLongestEdge });
 
             var progress = new Progress<double>(p =>
             {

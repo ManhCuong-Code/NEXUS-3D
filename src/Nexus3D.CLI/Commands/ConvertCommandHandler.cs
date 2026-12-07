@@ -91,6 +91,7 @@ public sealed class ConvertCommandHandler
         var options = new ConversionOptions
         {
             ScaleFactor = args.ScaleFactor,
+            SchematicLongestEdge = args.SchematicLongestEdge,
             MeshingMode = args.GreedyMeshing ? MeshingAlgorithm.GreedyMeshing : MeshingAlgorithm.ExposedFaceCulling,
             VoxelizationMode = args.Voxelize ? VoxelizationMode.SurfaceOnly : VoxelizationMode.SurfaceOnly,
             PreserveMaterials = true

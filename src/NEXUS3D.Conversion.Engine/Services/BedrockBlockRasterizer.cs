@@ -13,15 +13,103 @@ internal static class BedrockBlockRasterizer
     private sealed record Surface(Vector3D Origin, Vector3D U, Vector3D V, Vector3D Normal,
         Vector2D Uv, Vector2D Du, Vector2D Dv);
 
+    private sealed record Texture(int Width, int Height, int[] Pixels)
+    {
+        [System.Runtime.Versioning.SupportedOSPlatform("windows6.1")]
+        public static Texture Read(string path)
+        {
+            using var image = new Bitmap(path);
+            var pixels = new int[checked(image.Width * image.Height)];
+            var data = image.LockBits(new Rectangle(0, 0, image.Width, image.Height),
+                System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int row = 0; row < image.Height; row++)
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + row * data.Stride, pixels, row * image.Width, image.Width);
+            }
+            finally { image.UnlockBits(data); }
+            return new Texture(image.Width, image.Height, pixels);
+        }
+
+        public Color GetPixel(int x, int y) => Color.FromArgb(Pixels[y * Width + x]);
+    }
+
+    private static Color SampleFace(Texture bitmap, Surface face, Vector3D point)
+    {
+        var delta = point - face.Origin;
+        double u = Vector3D.Dot(delta, face.U) / face.U.LengthSquared();
+        double v = Vector3D.Dot(delta, face.V) / face.V.LengthSquared();
+        double du = 1 / face.U.Length(), dv = 1 / face.V.Length();
+        // Clip the sampling footprint to the current face to avoid bleeding from adjacent atlas tiles.
+        double u0 = Math.Clamp(u - du / 2, 0, 1), u1 = Math.Clamp(u + du / 2, 0, 1);
+        double v0 = Math.Clamp(v - dv / 2, 0, 1), v1 = Math.Clamp(v + dv / 2, 0, 1);
+        int Samples(Vector2D axis, double span) => (int)Math.Clamp(Math.Ceiling(span *
+            Math.Max(Math.Abs(axis.X) * bitmap.Width, Math.Abs(axis.Y) * bitmap.Height)), 1, 8);
+        int nx = Samples(face.Du, u1-u0), ny = Samples(face.Dv, v1-v0);
+        double r = 0, g = 0, b = 0;
+        int alpha = 0;
+        for (int y = 0; y < ny; y++)
+        for (int x = 0; x < nx; x++)
+        {
+            var uv = face.Uv + face.Du * (u0 + (x + .5) * (u1-u0) / nx)
+                + face.Dv * (v0 + (y + .5) * (v1-v0) / ny);
+            var color = bitmap.GetPixel(Math.Clamp((int)(uv.X * bitmap.Width), 0, bitmap.Width-1),
+                Math.Clamp((int)((1-uv.Y) * bitmap.Height), 0, bitmap.Height-1));
+            if (nx == 1 && ny == 1) return color;
+            alpha += color.A;
+            r += Linear[color.R] * color.A;
+            g += Linear[color.G] * color.A;
+            b += Linear[color.B] * color.A;
+        }
+        if (alpha == 0) return Color.Transparent;
+        int Srgb(double sum)
+        {
+            double c = sum / alpha;
+            return (int)Math.Clamp(Math.Round(255 * (c <= .0031308 ? c * 12.92 : 1.055 * Math.Pow(c, 1 / 2.4) - .055)), 0, 255);
+        }
+        return Color.FromArgb((int)Math.Round((double)alpha / (nx * ny)), Srgb(r), Srgb(g), Srgb(b));
+    }
+
+    private static readonly double[] Linear = Enumerable.Range(0, 256).Select(i =>
+        i <= 10 ? i / (255.0 * 12.92) : Math.Pow((i / 255.0 + .055) / 1.055, 2.4)).ToArray();
+
     internal static string TexturePath(string path) => path.EndsWith(".geo.json", StringComparison.OrdinalIgnoreCase)
         ? path[..^9] + ".png" : Path.ChangeExtension(path, ".png");
 
-    internal static void Fill(Scene3D scene, string path, double step, CancellationToken token)
+    internal static void Fill(Scene3D scene, string path, double step, int longestEdge, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(step);
         string skin = TexturePath(path);
-        using var bitmap = OperatingSystem.IsWindowsVersionAtLeast(6, 1) && File.Exists(skin) ? new Bitmap(skin) : null;
+        var bitmap = OperatingSystem.IsWindowsVersionAtLeast(6, 1) && File.Exists(skin) ? Texture.Read(skin) : null;
+        var colorCache = new Dictionary<int, BlockState>();
+        VoxelGridBounds? fittedBounds = null;
         var grid = new VoxelGrid("Bedrock blocks");
+        var origin = Vector3D.Zero;
+        if (longestEdge > 0)
+        {
+            var model = BoundingBox.Empty;
+            foreach (var node in scene.Graph.Traverse())
+            {
+                if (node.Object is not { } cube || !node.IsVisible || !cube.Properties.ContainsKey("bedrock.cubeId")) continue;
+                var world = node.GetWorldMatrix();
+                foreach (var mesh in cube.Meshes)
+                foreach (var vertex in mesh.Vertices)
+                    model = model.Encapsulate(world.TransformPoint(vertex.Position));
+            }
+            if (model.IsValid)
+            {
+                var size = model.Size;
+                step = Math.Max(size.X, Math.Max(size.Y, size.Z)) / longestEdge;
+                if (!(step > 0)) throw new InvalidDataException("Geometry has no measurable extent.");
+                origin = model.Min;
+                grid.Origin = new VoxelPosition(checked((int)Math.Floor(origin.X / step)),
+                    checked((int)Math.Floor(origin.Y / step)), checked((int)Math.Floor(origin.Z / step)));
+                int Cells(double length) => Math.Max(1, (int)Math.Ceiling(length / step - 1e-9));
+                fittedBounds = new VoxelGridBounds(VoxelPosition.Zero, new VoxelPosition(Cells(size.X)-1, Cells(size.Y)-1, Cells(size.Z)-1));
+                if (Math.Ceiling(size.X / step) * Math.Ceiling(size.Y / step) * Math.Ceiling(size.Z / step) > 16_777_216)
+                    throw new InvalidDataException("Choose a smaller schematic size (maximum 16,777,216 cells).");
+            }
+        }
         SceneObject? owner = null;
         foreach (var node in scene.Graph.Traverse())
         {
@@ -38,7 +126,7 @@ internal static class BedrockBlockRasterizer
             foreach (var mesh in obj.Meshes)
             {
                 var matrix = node.GetWorldMatrix();
-                var verts = mesh.Vertices.Select(v => matrix.TransformPoint(v.Position) / step).ToArray();
+                var verts = mesh.Vertices.Select(v => (matrix.TransformPoint(v.Position) - origin) / step).ToArray();
                 var bounds = verts.Aggregate(BoundingBox.Empty, (b, v) => b.Encapsulate(v));
                 if (!bounds.IsValid) continue;
                 var faces = new List<Surface>();
@@ -75,17 +163,30 @@ internal static class BedrockBlockRasterizer
                             double d = Vector3D.Dot(p - face.Origin, face.Normal);
                             if (d > best) { best = d; nearest = face; }
                         }
-                        if (best > 1e-8 || nearest is null) continue;
-                        var state = exact ?? fallback;
-                        if (OperatingSystem.IsWindowsVersionAtLeast(6, 1) && exact is null && bitmap != null)
+                        if (nearest is null) continue;
+                        if (best > 1e-8)
                         {
-                            var delta = p - nearest.Origin;
-                            var uv = nearest.Uv + nearest.Du * (Vector3D.Dot(delta, nearest.U) / nearest.U.LengthSquared())
-                                + nearest.Dv * (Vector3D.Dot(delta, nearest.V) / nearest.V.LengthSquared());
-                            var pixel = bitmap.GetPixel(Math.Clamp((int)(uv.X * bitmap.Width), 0, bitmap.Width - 1),
-                                Math.Clamp((int)((1 - uv.Y) * bitmap.Height), 0, bitmap.Height - 1));
-                            if (pixel.A == 0) continue;
-                            state = MinecraftBlockColors.Nearest(pixel.R, pixel.G, pixel.B);
+                            if (best > .44) continue;
+                            int coverage = 0;
+                            for (int i = 0; i < 8; i++)
+                            {
+                                var sample = p + new Vector3D((i & 1) == 0 ? -.25 : .25,
+                                    (i & 2) == 0 ? -.25 : .25, (i & 4) == 0 ? -.25 : .25);
+                                if (faces.All(f => Vector3D.Dot(sample - f.Origin, f.Normal) <= 1e-8)) coverage++;
+                            }
+                            if (coverage < 3) continue;
+                        }
+                        var state = exact ?? fallback;
+                        if (exact is null && bitmap != null)
+                        {
+                            var pixel = SampleFace(bitmap, nearest, p);
+                            if (pixel.A < 128) continue;
+                            int rgbKey = pixel.ToArgb() & 0xffffff;
+                            if (!colorCache.TryGetValue(rgbKey, out state))
+                            {
+                                state = MinecraftBlockColors.Nearest(pixel.R, pixel.G, pixel.B);
+                                if (colorCache.Count < 65536) colorCache.Add(rgbKey, state);
+                            }
                         }
                         grid.SetVoxel(new Voxel(new VoxelPosition(x,y,z), grid.Palette.GetOrAdd(state), state));
                     }
@@ -93,6 +194,7 @@ internal static class BedrockBlockRasterizer
             }
             obj.Meshes.Clear();
         }
+        if (fittedBounds.HasValue) grid.Bounds = fittedBounds.Value;
         owner?.VoxelGrids.Add(grid);
     }
 }

@@ -366,8 +366,12 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
         ConversionContext context,
         CancellationToken cancellationToken)
     {
+        int edge = context.Options.SchematicLongestEdge;
+        if (edge is < 0 or > 512) throw new ArgumentOutOfRangeException(nameof(context.Options.SchematicLongestEdge));
+        if (edge > 0 && request.SourceFormat == ModelFormatType.Schematic && request.TargetFormat == ModelFormatType.Schematic)
+            SchematicResizer.Resize(scene, edge, cancellationToken);
         if (request.SourceFormat == ModelFormatType.BedrockGeometry && request.TargetFormat == ModelFormatType.Schematic)
-            BedrockBlockRasterizer.Fill(scene, request.SourceFilePath, context.Options.TargetVoxelSize / context.Options.ScaleFactor, cancellationToken);
+            BedrockBlockRasterizer.Fill(scene, request.SourceFilePath, context.Options.TargetVoxelSize / context.Options.ScaleFactor, edge, cancellationToken);
 
         // 3. Mesh -> Voxel
         if (request.TargetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson)

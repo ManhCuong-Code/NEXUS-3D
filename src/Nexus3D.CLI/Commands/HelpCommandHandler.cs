@@ -38,6 +38,7 @@ public static class HelpCommandHandler
         Console.WriteLine("  -o, --output <file>    Target destination file");
         Console.WriteLine("  --voxelize             Enable mesh voxelization preprocessing");
         Console.WriteLine("  --overwrite            Overwrite target file if it already exists");
+        Console.WriteLine("  --schem-size <1-512>   Fit Bedrock or schematic input to this longest edge in blocks (.schem output)");
         Console.WriteLine("  --scale <number>       Scale geometry (default: 1.0)");
         Console.WriteLine("  --no-greedy            Disable greedy meshing optimization for voxels");
         Console.WriteLine();

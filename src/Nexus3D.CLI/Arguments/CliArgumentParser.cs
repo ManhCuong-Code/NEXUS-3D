@@ -99,6 +99,15 @@ public static class CliArgumentParser
             {
                 result.GreedyMeshing = false;
             }
+            else if (lower == "--schem-size")
+            {
+                if (++i >= args.Length || !int.TryParse(args[i], out int blocks) || blocks is < 1 or > 512)
+                {
+                    result.ParseError = "--schem-size requires a longest edge between 1 and 512 blocks.";
+                    return;
+                }
+                result.SchematicLongestEdge = blocks;
+            }
             else if (lower == "--scale")
             {
                 if (i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out double s))

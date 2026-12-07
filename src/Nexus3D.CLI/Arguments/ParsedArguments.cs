@@ -32,6 +32,7 @@ public sealed class ParsedArguments
     public ModelFormatType TargetFormat { get; set; } = ModelFormatType.Unknown;
     public ModelFormatType SourceFormat { get; set; } = ModelFormatType.Unknown;
     public string? FormatString { get; set; }
+    public int SchematicLongestEdge { get; set; }
     public double ScaleFactor { get; set; } = 1.0;
     public bool Voxelize { get; set; }
     public bool Overwrite { get; set; }

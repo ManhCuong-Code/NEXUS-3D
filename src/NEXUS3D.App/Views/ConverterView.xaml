@@ -157,6 +157,11 @@
                                         </StackPanel>
                                     </UniformGrid>
 
+                                    <TextBlock Text="Schematic longest edge (blocks)" Style="{StaticResource Text.MutedCaption}" />
+                                    <DockPanel Margin="0,4,0,10" ToolTip="For Bedrock or schematic input. Zero uses the original sizing. A positive value fits the longest edge and keeps proportions.">
+                                        <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding SchematicLongestEdge}" />
+                                        <Slider Minimum="0" Maximum="512" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SchematicLongestEdge}" />
+                                    </DockPanel>
                                     <TextBlock Text="Uniform Scale Factor (0.0001 - 10000):" Style="{StaticResource Text.MutedCaption}" Margin="0,0,0,4" />
                                     <TextBox Style="{StaticResource Style.InputTextBox}"
                                              Text="{Binding ScaleFactor, UpdateSourceTrigger=PropertyChanged}"
@@ -371,6 +376,11 @@
                                               Padding="8,6"
                                               Margin="0,0,0,10" />
 
+                                    <TextBlock Text="Schematic longest edge (blocks, 0 = original)" Style="{StaticResource Text.MutedCaption}" />
+                                    <DockPanel Margin="0,4,0,10">
+                                        <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding SchematicLongestEdge}" />
+                                        <Slider Minimum="0" Maximum="512" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SchematicLongestEdge}" />
+                                    </DockPanel>
                                     <TextBlock Text="Output Destination Directory:" Style="{StaticResource Text.MutedCaption}" Margin="0,0,0,4" />
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>

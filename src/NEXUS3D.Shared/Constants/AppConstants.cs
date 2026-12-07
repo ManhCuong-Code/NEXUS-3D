@@ -9,7 +9,7 @@ public static class AppConstants
     public const string ApplicationName = "NEXUS-3D";
     public const string ApplicationSubtitle = "Universal 3D & Schematic Converter";
     public const string ApplicationCodeName = "NEXUS3D";
-    public const string Version = "1.0.0";
+    public static string Version => typeof(AppConstants).Assembly.GetName().Version!.ToString(3);
     public const string StageName = "Official Release";
     public const string DefaultDatabaseFileName = "nexus3d.sqlite";
     public const string DefaultConfigFileName = "nexus3d.settings.json";

@@ -7,6 +7,7 @@ namespace NEXUS3D.Conversion.Abstractions.Models;
 /// </summary>
 public sealed class ConversionOptions
 {
+    public int SchematicLongestEdge { get; set; }
     public double ScaleFactor { get; set; } = 1.0;
     public bool InvertNormals { get; set; } = false;
     public bool AutoCorrectWindingOrder { get; set; } = true;

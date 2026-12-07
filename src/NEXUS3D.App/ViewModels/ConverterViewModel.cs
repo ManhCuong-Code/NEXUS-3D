@@ -92,6 +92,9 @@ public sealed partial class ConverterViewModel : BaseViewModel
     private VoxelizationMode _selectedVoxelizationMode = VoxelizationMode.SurfaceOnly;
 
     [ObservableProperty]
+    private int _schematicLongestEdge;
+
+    [ObservableProperty]
     private double _targetVoxelSize = 1.0;
 
     [ObservableProperty]
@@ -467,6 +470,7 @@ public sealed partial class ConverterViewModel : BaseViewModel
             var options = new ConversionOptions
             {
                 ScaleFactor = ScaleFactor,
+                SchematicLongestEdge = SchematicLongestEdge,
                 MeshingMode = GreedyMeshing ? MeshingAlgorithm.GreedyMeshing : SelectedMeshingMode,
                 PreserveMaterials = PreserveMaterials,
                 AutoCorrectWindingOrder = AutoCorrectWindingOrder,
@@ -749,6 +753,7 @@ public sealed partial class ConverterViewModel : BaseViewModel
             var options = new ConversionOptions
             {
                 ScaleFactor = ScaleFactor,
+                SchematicLongestEdge = SchematicLongestEdge,
                 MeshingMode = GreedyMeshing ? MeshingAlgorithm.GreedyMeshing : SelectedMeshingMode,
                 PreserveMaterials = PreserveMaterials,
                 VoxelizationMode = BatchEnableVoxelization ? SelectedVoxelizationMode : VoxelizationMode.SurfaceOnly
