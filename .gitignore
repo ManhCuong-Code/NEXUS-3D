@@ -100,3 +100,6 @@ ehthumbs.db
 Desktop.ini
 .DS_Store
 
+
+# Source code for the plugin package reader
+!src/NEXUS3D.PluginSystem/Packages/PluginPackageManager.cs

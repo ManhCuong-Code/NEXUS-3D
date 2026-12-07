@@ -85,7 +85,7 @@
                            VerticalAlignment="Center" />
 
                 <TextBlock Grid.Column="1"
-                           Text="v1.1.0 • .NET 10 LTS"
+                           Text="v1.1.1 • .NET 10 LTS"
                            FontSize="11"
                            FontWeight="SemiBold"
                            Foreground="{StaticResource Brush.AccentHover}"
