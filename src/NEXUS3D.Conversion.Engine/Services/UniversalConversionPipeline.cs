@@ -366,6 +366,8 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
         ConversionContext context,
         CancellationToken cancellationToken)
     {
+        if (request.SourceFormat == ModelFormatType.VoxelJson && request.TargetFormat == ModelFormatType.Schematic)
+            VoxelJsonBlockColors.Apply(scene, cancellationToken);
         int edge = context.Options.SchematicLongestEdge;
         if (edge is < 0 or > 512) throw new ArgumentOutOfRangeException(nameof(context.Options.SchematicLongestEdge));
         if (edge > 0 && request.SourceFormat == ModelFormatType.Schematic && request.TargetFormat == ModelFormatType.Schematic)

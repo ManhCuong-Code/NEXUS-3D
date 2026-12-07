@@ -1,3 +1,8 @@
+# NEXUS-3D 1.2.1
+
+- Fix RGBA channel decoding for Bedrock cubes and map voxel or material colors to valid schematic palette entries.
+- Weight texture pixels by covered area and opacity, including fine patterns and transparent edges.
+
 # NEXUS-3D 1.2.0
 
 - Set a target longest edge for Bedrock-to-schematic conversions or resize an existing schematic. The other axes retain their proportions.

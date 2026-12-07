@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # NEXUS-3D – Automated Release Packaging & Artifact Generator
 # Produces: Self-contained WPF, Standalone CLI, Portable ZIP, SDK NuGet, Checksums
 # ==============================================================================
@@ -7,7 +7,7 @@
 param(
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
-    [string]$Version = "1.2.0"
+    [string]$Version = "1.2.1"
 )
 
 $ErrorActionPreference = "Stop"

@@ -125,22 +125,60 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task VoxelJson_SchematicUsesVoxelThenMaterialColorAndPreservesExplicitBlocks()
+    {
+        string input = Path.Combine(_tempDirectory, "colors.json");
+        await File.WriteAllTextAsync(input, """
+            {"format":"nexus:voxel_grid_v1","grid":{"dimensions":[4,1,1]},
+             "materials":[{"id":"blue","color":"#2C2E8FFF"}],
+             "voxels":[{"position":[0,0,0],"materialId":"blue","color":"#8E2020FF"},
+                       {"position":[1,0,0],"materialId":"blue"},
+                       {"position":[2,0,0],"color":"#8E202000"},
+                       {"position":[3,0,0],"voxelType":"minecraft:gold_block","color":"#2C2E8F"}]}
+            """);
+        var names = await ReadConvertedBlocks(input, ModelFormatType.VoxelJson);
+        Assert.Equal(new[] { "red_concrete", "blue_concrete", "air", "gold_block" }, names);
+    }
+
+    [Fact]
+    public async Task Bedrock_ResolvesRgbaWithoutShiftingRgbChannels()
+    {
+        string input = Path.Combine(_tempDirectory, "colors.geo.json");
+        await File.WriteAllTextAsync(input, """
+            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.colors"},
+            "bones":[{"name":"root","cubes":[{"origin":[-1,0,0],"size":[1,1,1],"color":"#8E2020FF","uv":[0,0]}]}]}]}
+            """);
+        Assert.Equal(new[] { "red_concrete" }, await ReadConvertedBlocks(input, ModelFormatType.BedrockGeometry));
+    }
+
+    private async Task<string[]> ReadConvertedBlocks(string input, ModelFormatType type)
+    {
+        string output = Path.Combine(_tempDirectory, "colors.schem");
+        var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, output, type, ModelFormatType.Schematic));
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var stream = File.OpenRead(output);
+        var doc = await new NEXUS3D.Formats.Schematic.Sponge.SpongeSchematicReader().ReadAsync(stream);
+        return doc.BlockIndices.Select(i => doc.Palette.EntriesByIndex[i].BlockState.Name).ToArray();
+    }
+
+    [Fact]
     public async Task ResizeSchematic_UsesTextureFootprintAndRetainsProportions()
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1)) return;
         var input = Path.Combine(_tempDirectory, "patch.geo.json");
         await File.WriteAllTextAsync(input, """
-            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.patch","texture_width":4,"texture_height":4},
+            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.patch","texture_width":16,"texture_height":16},
             "bones":[{"name":"root","cubes":[{"origin":[0,0,0],"size":[2,1,1],"uv":{
-            "north":{"uv":[0,0],"uv_size":[4,4]},"south":{"uv":[0,0],"uv_size":[4,4]},
-            "east":{"uv":[0,0],"uv_size":[4,4]},"west":{"uv":[0,0],"uv_size":[4,4]},
-            "up":{"uv":[0,0],"uv_size":[4,4]},"down":{"uv":[0,0],"uv_size":[4,4]}}}]}]}]}
+            "north":{"uv":[0,0],"uv_size":[16,16]},"south":{"uv":[0,0],"uv_size":[16,16]},
+            "east":{"uv":[0,0],"uv_size":[16,16]},"west":{"uv":[0,0],"uv_size":[16,16]},
+            "up":{"uv":[0,0],"uv_size":[16,16]},"down":{"uv":[0,0],"uv_size":[16,16]}}}]}]}]}
             """);
-        using (var png = new System.Drawing.Bitmap(4,4))
+        using (var png = new System.Drawing.Bitmap(16,16))
         {
-            for (int y = 0; y < 4; y++)
-            for (int x = 0; x < 4; x++)
-                png.SetPixel(x,y,System.Drawing.Color.FromArgb(x == 2 && y == 2 ? 0 : 255,142,32,32));
+            for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+                png.SetPixel(x,y,System.Drawing.Color.FromArgb((x % 2 == 1 && y % 2 == 1) ? 0 : 255,
+                    x < 8 ? System.Drawing.Color.FromArgb(142,32,32) : System.Drawing.Color.FromArgb(44,46,143)));
             png.Save(Path.Combine(_tempDirectory, "patch.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
         string output = Path.Combine(_tempDirectory, "original.schem");
@@ -161,7 +199,9 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
             using var stream = File.OpenRead(output);
             var doc = await reader.ReadAsync(stream);
             Assert.Equal((edge, edge/2, edge/2), (doc.Dimensions.Width,doc.Dimensions.Height,doc.Dimensions.Length));
-            Assert.All(doc.BlockIndices, index => Assert.Equal("red_concrete", doc.Palette.EntriesByIndex[index].BlockState.Name));
+            for (int i = 0; i < doc.BlockIndices.Length; i++)
+                Assert.Equal(i % edge < edge / 2 ? "red_concrete" : "blue_concrete",
+                    doc.Palette.EntriesByIndex[doc.BlockIndices[i]].BlockState.Name);
         }
     }
 

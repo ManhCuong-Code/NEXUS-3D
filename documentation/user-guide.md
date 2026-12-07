@@ -1,6 +1,6 @@
 # NEXUS-3D User Guide & Operating Manual
 
-**Version:** 1.2.0
+**Version:** 1.2.1
 **Target Platform:** Windows 10 / Windows 11 (64-bit)  
 **Binary Executables:** `NEXUS3D.App.exe` (WPF Desktop Studio), `nexus3d.exe` (Headless CLI)
 
@@ -14,8 +14,8 @@ NEXUS-3D is an all-in-one 3D model converter, voxelization engine, interactive e
 
 ## 2. Installation & Quick Start
 
-### 2.1. Windows Installer (`NEXUS-3D-v1.2.0-Setup.exe`)
-1. Download and run `NEXUS-3D-v1.2.0-Setup.exe`.
+### 2.1. Windows Installer (`NEXUS-3D-v1.2.1-Setup.exe`)
+1. Download and run `NEXUS-3D-v1.2.1-Setup.exe`.
 2. Follow the setup wizard to choose installation directory (default: `C:\Program Files\NEXUS-3D`).
 3. Select optional tasks:
    - Create Desktop Shortcut.
@@ -23,7 +23,7 @@ NEXUS-3D is an all-in-one 3D model converter, voxelization engine, interactive e
    - Add `nexus3d.exe` to system `PATH` (enables CLI from any terminal).
 4. Click **Install**. Launch **NEXUS-3D** from Start Menu or Desktop.
 
-### 2.2. Portable Edition (`NEXUS-3D-Portable-v1.2.0-win-x64.zip`)
+### 2.2. Portable Edition (`NEXUS-3D-Portable-v1.2.1-win-x64.zip`)
 1. Extract the `.zip` archive to any directory (e.g. `D:\Tools\NEXUS-3D`).
 2. Run `NEXUS3D.App.exe` for the Graphical Studio.
 3. Run `nexus3d.exe` from PowerShell / Command Prompt for the Headless CLI.
@@ -127,7 +127,7 @@ nexus3d formats list
 nexus3d plugins list
 
 # Install a .nexusplugin package
-nexus3d plugins install ./dist/plugins/com.nexus3d.formats.rawvox-1.2.0.nexusplugin
+nexus3d plugins install ./dist/plugins/com.nexus3d.formats.rawvox-1.2.1.nexusplugin
 
 # View plugin details
 nexus3d plugins info com.nexus3d.formats.rawvox

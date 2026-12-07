@@ -1,5 +1,5 @@
 using System.Drawing;
-using System.Globalization;
+using NEXUS3D.Formats.VoxelJson.Models;
 using NEXUS3D.Domain.Mathematics;
 using NEXUS3D.Domain.Scene;
 using NEXUS3D.Domain.Voxels;
@@ -43,23 +43,34 @@ internal static class BedrockBlockRasterizer
         // Clip the sampling footprint to the current face to avoid bleeding from adjacent atlas tiles.
         double u0 = Math.Clamp(u - du / 2, 0, 1), u1 = Math.Clamp(u + du / 2, 0, 1);
         double v0 = Math.Clamp(v - dv / 2, 0, 1), v1 = Math.Clamp(v + dv / 2, 0, 1);
-        int Samples(Vector2D axis, double span) => (int)Math.Clamp(Math.Ceiling(span *
-            Math.Max(Math.Abs(axis.X) * bitmap.Width, Math.Abs(axis.Y) * bitmap.Height)), 1, 8);
-        int nx = Samples(face.Du, u1-u0), ny = Samples(face.Dv, v1-v0);
-        double r = 0, g = 0, b = 0;
-        int alpha = 0;
-        for (int y = 0; y < ny; y++)
-        for (int x = 0; x < nx; x++)
+        // Box UVs and quarter-turn face UVs map this footprint to a texel rectangle.
+        var a = face.Uv + face.Du * u0 + face.Dv * v0;
+        var bCorner = face.Uv + face.Du * u1 + face.Dv * v1;
+        static (double Start, double End) Span(double first, double last, int size)
         {
-            var uv = face.Uv + face.Du * (u0 + (x + .5) * (u1-u0) / nx)
-                + face.Dv * (v0 + (y + .5) * (v1-v0) / ny);
-            var color = bitmap.GetPixel(Math.Clamp((int)(uv.X * bitmap.Width), 0, bitmap.Width-1),
-                Math.Clamp((int)((1-uv.Y) * bitmap.Height), 0, bitmap.Height-1));
-            if (nx == 1 && ny == 1) return color;
-            alpha += color.A;
-            r += Linear[color.R] * color.A;
-            g += Linear[color.G] * color.A;
-            b += Linear[color.B] * color.A;
+            double start = Math.Clamp(Math.Min(first, last) * size, 0, size);
+            double end = Math.Clamp(Math.Max(first, last) * size, 0, size);
+            if (end > start) return (start, end);
+            int pixel = Math.Clamp((int)start, 0, size - 1);
+            return (pixel, pixel + 1);
+        }
+        var (left, right) = Span(a.X, bCorner.X, bitmap.Width);
+        var (top, bottom) = Span(1 - a.Y, 1 - bCorner.Y, bitmap.Height);
+        int x0 = (int)left, y0 = (int)top, x1 = (int)Math.Ceiling(right), y1 = (int)Math.Ceiling(bottom);
+        if (x1 == x0 + 1 && y1 == y0 + 1) return bitmap.GetPixel(x0, y0);
+        double r = 0, g = 0, b = 0, alpha = 0;
+        for (int y = y0; y < y1; y++)
+        {
+            double height = Math.Min(bottom, y + 1) - Math.Max(top, y);
+            for (int x = x0; x < x1; x++)
+            {
+                var pixel = bitmap.GetPixel(x, y);
+                double weight = pixel.A * height * (Math.Min(right, x + 1) - Math.Max(left, x));
+                alpha += weight;
+                r += Linear[pixel.R] * weight;
+                g += Linear[pixel.G] * weight;
+                b += Linear[pixel.B] * weight;
+            }
         }
         if (alpha == 0) return Color.Transparent;
         int Srgb(double sum)
@@ -67,7 +78,7 @@ internal static class BedrockBlockRasterizer
             double c = sum / alpha;
             return (int)Math.Clamp(Math.Round(255 * (c <= .0031308 ? c * 12.92 : 1.055 * Math.Pow(c, 1 / 2.4) - .055)), 0, 255);
         }
-        return Color.FromArgb((int)Math.Round((double)alpha / (nx * ny)), Srgb(r), Srgb(g), Srgb(b));
+        return Color.FromArgb((int)Math.Clamp(Math.Round(alpha / ((right - left) * (bottom - top))), 0, 255), Srgb(r), Srgb(g), Srgb(b));
     }
 
     private static readonly double[] Linear = Enumerable.Range(0, 256).Select(i =>
@@ -119,9 +130,14 @@ internal static class BedrockBlockRasterizer
             if (obj.Properties.TryGetValue("nexus_block", out var id))
                 BlockStateParser.TryParse(id.ToString(), out exact, out _);
             var fallback = new BlockState("minecraft", "stone");
-            if (obj.Properties.TryGetValue("color", out var color) &&
-                int.TryParse(color.ToString().TrimStart('#'), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
-                fallback = MinecraftBlockColors.Nearest(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
+            bool fallbackTransparent = false;
+            if (obj.Properties.TryGetValue("color", out var color) && VoxelColor.TryParseHex(color.ToString(), out var rgba))
+            {
+                fallbackTransparent = rgba.A < .5;
+                fallback = MinecraftBlockColors.Nearest((int)Math.Round(rgba.R * 255),
+                    (int)Math.Round(rgba.G * 255), (int)Math.Round(rgba.B * 255));
+            }
+            if (exact is null && bitmap is null && fallbackTransparent) continue;
 
             foreach (var mesh in obj.Meshes)
             {
@@ -180,7 +196,18 @@ internal static class BedrockBlockRasterizer
                         if (exact is null && bitmap != null)
                         {
                             var pixel = SampleFace(bitmap, nearest, p);
-                            if (pixel.A < 128) continue;
+                            // At an edge or corner, an equally near face can still cover this block.
+                            if (pixel.A < 128)
+                            {
+                                foreach (var other in faces)
+                                {
+                                    if (ReferenceEquals(other, nearest) ||
+                                        Math.Abs(Vector3D.Dot(p - other.Origin, other.Normal) - best) > 1e-8) continue;
+                                    var alternative = SampleFace(bitmap, other, p);
+                                    if (alternative.A > pixel.A) pixel = alternative;
+                                }
+                                if (pixel.A < 128) continue;
+                            }
                             int rgbKey = pixel.ToArgb() & 0xffffff;
                             if (!colorCache.TryGetValue(rgbKey, out state))
                             {

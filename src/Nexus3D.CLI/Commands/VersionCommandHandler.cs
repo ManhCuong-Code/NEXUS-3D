@@ -8,7 +8,7 @@ public static class VersionCommandHandler
     public static void PrintVersion()
     {
         var asm = Assembly.GetExecutingAssembly();
-        string version = asm.GetName().Version?.ToString() ?? "1.2.0";
+        string version = asm.GetName().Version?.ToString() ?? "1.2.1";
 
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine($"NEXUS-3D CLI v{version}");
