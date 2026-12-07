@@ -42,7 +42,7 @@ public sealed class KeyboardShortcutService : IKeyboardShortcutService
         Add("file.save", "Save Project", "Save the active model or scene", ShortcutCategory.FileManagement, ShortcutScope.Global, Key.S, ModifierKeys.Control);
         Add("file.save_as", "Save As...", "Save current model to a new target destination", ShortcutCategory.FileManagement, ShortcutScope.Global, Key.S, ModifierKeys.Control | ModifierKeys.Shift);
         Add("file.import", "Import Model", "Import external 3D geometry into current workspace", ShortcutCategory.FileManagement, ShortcutScope.Global, Key.I, ModifierKeys.Control);
-        Add("file.export", "Export Model", "Export scene to OBJ, Schematic, JSON or Bedrock", ShortcutCategory.FileManagement, ShortcutScope.Global, Key.E, ModifierKeys.Control);
+        Add("file.export", "Export Model", "Export scene to Schematic, JSON or Bedrock", ShortcutCategory.FileManagement, ShortcutScope.Global, Key.E, ModifierKeys.Control);
 
         // 2. Model & Selection Editing
         Add("edit.undo", "Undo", "Revert last editing or transform operation", ShortcutCategory.ModelEditing, ShortcutScope.Global, Key.Z, ModifierKeys.Control);

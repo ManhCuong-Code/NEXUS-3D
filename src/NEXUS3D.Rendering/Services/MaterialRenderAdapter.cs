@@ -8,7 +8,7 @@ namespace NEXUS3D.Rendering.Services;
 
 /// <summary>
 /// Adapts format-independent USM MaterialData and Texture references into GPU RenderMaterial,
-/// resolving texture paths across multiple formats (OBJ/MTL, Bedrock, VoxelJson, Schematics).
+/// resolving texture paths across multiple formats (Bedrock, VoxelJson, Schematics).
 /// </summary>
 public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
 {
@@ -21,7 +21,10 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
 
     public RenderMaterial GetDefaultMaterial() => RenderMaterial.Default;
 
-    public RenderMaterial AdaptMaterial(MaterialData material, string? baseDirectory = null)
+    public RenderMaterial AdaptMaterial(MaterialData material, string? baseDirectory = null) =>
+        AdaptMaterial(material, baseDirectory, allowCompanionSkinFallback: true);
+
+    internal RenderMaterial AdaptMaterial(MaterialData material, string? baseDirectory, bool allowCompanionSkinFallback)
     {
         if (material is null)
         {
@@ -35,35 +38,12 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
             (float)material.BaseColor.B,
             (float)(material.BaseColor.A * material.Opacity));
 
-        // If MTL Kd is present in CustomProperties, override
-        if (material.CustomProperties.TryGetValue("obj.mtl.Kd", out var kdElem) &&
-            kdElem.ValueKind == JsonValueKind.Array && kdElem.GetArrayLength() >= 3)
-        {
-            float r = (float)kdElem[0].GetDouble();
-            float g = (float)kdElem[1].GetDouble();
-            float b = (float)kdElem[2].GetDouble();
-            baseColor = new Vector4(r, g, b, (float)material.Opacity);
-        }
-
         // 2. Resolve Specular & Shininess
         var spec = Vector4.One * 0.2f;
         float shininess = 20f;
         bool isDoubleSided = true;
 
-        if (material.CustomProperties.TryGetValue("obj.mtl.Ks", out var ksElem) &&
-            ksElem.ValueKind == JsonValueKind.Array && ksElem.GetArrayLength() >= 3)
-        {
-            float sr = (float)ksElem[0].GetDouble();
-            float sg = (float)ksElem[1].GetDouble();
-            float sb = (float)ksElem[2].GetDouble();
-            spec = new Vector4(sr, sg, sb, 1.0f);
-        }
-
-        if (material.CustomProperties.TryGetValue("obj.mtl.Ns", out var nsElem) && nsElem.ValueKind == JsonValueKind.Number)
-        {
-            shininess = Math.Clamp((float)nsElem.GetDouble(), 1f, 1000f);
-        }
-        else if (material.CustomProperties.TryGetValue("shininess", out var shineElem) && shineElem.ValueKind == JsonValueKind.Number)
+        if (material.CustomProperties.TryGetValue("shininess", out var shineElem) && shineElem.ValueKind == JsonValueKind.Number)
         {
             shininess = (float)shineElem.GetDouble();
         }
@@ -110,11 +90,7 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
         // Check CustomProperties
         if (string.IsNullOrEmpty(diffusePath))
         {
-            if (material.CustomProperties.TryGetValue("obj.mtl.map_Kd", out var mapKdElem))
-            {
-                diffusePath = mapKdElem.GetString();
-            }
-            else if (material.CustomProperties.TryGetValue("diffuseTexture", out var dtElem))
+            if (material.CustomProperties.TryGetValue("diffuseTexture", out var dtElem))
             {
                 diffusePath = dtElem.GetString();
             }
@@ -125,7 +101,10 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
         }
 
         // Fallback: Check if there's an adjacent or companion texture file in baseDirectory
-        if (string.IsNullOrEmpty(diffusePath) && !string.IsNullOrEmpty(baseDirectory) && Directory.Exists(baseDirectory))
+        if (allowCompanionSkinFallback &&
+            string.IsNullOrEmpty(diffusePath) &&
+            !string.IsNullOrEmpty(baseDirectory) &&
+            Directory.Exists(baseDirectory))
         {
             var searchDirectories = new List<string>
             {
@@ -142,6 +121,15 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
                 searchDirectories.Add(Path.Combine(parent, "textures", "entity"));
                 searchDirectories.Add(Path.Combine(parent, "textures"));
                 searchDirectories.Add(parent);
+
+                var grandparent = Directory.GetParent(parent)?.FullName;
+                if (!string.IsNullOrEmpty(grandparent) && Directory.Exists(grandparent))
+                {
+                    searchDirectories.Add(Path.Combine(grandparent, "textures", "entity"));
+                    searchDirectories.Add(Path.Combine(grandparent, "textures"));
+                    searchDirectories.Add(Path.Combine(grandparent, "textures", "models"));
+                    searchDirectories.Add(Path.Combine(grandparent, "texture"));
+                }
             }
 
             var nameCandidates = new List<string>();
@@ -166,7 +154,7 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
                     nameCandidates.Add(cleanMat);
                 }
 
-                // Sub-segments for dot notation (e.g. humanoid.custom -> custom, humanoid)
+                // Sub-segments for dot notation (e.g. humanoid.custom -> custom, humanoid, or multi-dot segments)
                 int dotIdx = cleanMat.LastIndexOf('.');
                 if (dotIdx >= 0)
                 {
@@ -179,6 +167,14 @@ public sealed class MaterialRenderAdapter : IMaterialRenderAdapter
                     if (!string.IsNullOrEmpty(prefix) && !nameCandidates.Contains(prefix, StringComparer.OrdinalIgnoreCase))
                     {
                         nameCandidates.Add(prefix);
+                    }
+
+                    foreach (string seg in cleanMat.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        if (!nameCandidates.Contains(seg, StringComparer.OrdinalIgnoreCase))
+                        {
+                            nameCandidates.Add(seg);
+                        }
                     }
                 }
             }

@@ -26,6 +26,9 @@ public sealed partial class BlockPaletteItemViewModel : ObservableObject
 public sealed partial class IndividualBlockItemViewModel : ObservableObject
 {
     public required VoxelPosition Position { get; init; }
+    public VoxelPosition LocalPosition { get; init; }
+    public VoxelPosition GridOrigin { get; init; }
+    public Guid NodeId { get; init; }
     public required string BlockId { get; init; }
     public required string DisplayName { get; init; }
     public required string StateString { get; init; }
@@ -105,6 +108,10 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
     [ObservableProperty]
     private string _selectedBlockTransparency = "Opaque";
 
+    private bool _isUpdatingSelection;
+    private BlockPaletteItemViewModel? _activePaletteItem;
+    private IndividualBlockItemViewModel? _activeIndividualBlock;
+
     [ObservableProperty]
     private bool _showChunkBoundaries;
 
@@ -131,8 +138,18 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
         FilteredPaletteItems.Clear();
         AllIndividualBlocks.Clear();
         FilteredIndividualBlocks.Clear();
-        SelectedPaletteItem = null;
-        SelectedIndividualBlock = null;
+        _activePaletteItem = null;
+        _activeIndividualBlock = null;
+        _isUpdatingSelection = true;
+        try
+        {
+            SelectedPaletteItem = null;
+            SelectedIndividualBlock = null;
+        }
+        finally
+        {
+            _isUpdatingSelection = false;
+        }
 
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var blocksList = new List<IndividualBlockItemViewModel>();
@@ -162,7 +179,10 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
 
                     var individual = new IndividualBlockItemViewModel
                     {
-                        Position = voxel.Position,
+                        Position = voxel.Position + grid.Origin,
+                        LocalPosition = voxel.Position,
+                        GridOrigin = grid.Origin,
+                        NodeId = node.Id,
                         BlockId = id,
                         DisplayName = info.DisplayName,
                         StateString = stateStr,
@@ -213,66 +233,103 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
         {
             SelectBlock(PaletteItems[0]);
         }
+        else
+        {
+            SelectIndividualBlock(null);
+        }
     }
 
     partial void OnSearchFilterChanged(string value) => ApplyFilter();
     partial void OnSelectedGroupTypeChanged(string value) => ApplyFilter();
     partial void OnGroupByTypeChanged(bool value) => ApplyFilter();
 
+    partial void OnSelectedPaletteItemChanged(BlockPaletteItemViewModel? value)
+    {
+        if (_isUpdatingSelection) return;
+        SelectBlock(value);
+    }
+
+    partial void OnSelectedIndividualBlockChanged(IndividualBlockItemViewModel? value)
+    {
+        if (_isUpdatingSelection) return;
+        SelectIndividualBlock(value);
+    }
+
     public void ApplyFilter()
     {
-        // 1. Filter Palette Items
-        FilteredPaletteItems.Clear();
-        var q = SearchFilter?.Trim() ?? string.Empty;
+        var targetPalette = SelectedPaletteItem ?? _activePaletteItem;
+        var targetIndividual = SelectedIndividualBlock ?? _activeIndividualBlock;
 
-        foreach (var item in PaletteItems)
+        _isUpdatingSelection = true;
+        try
         {
-            if (MatchesFilter(item.DisplayName, item.BlockId, item.Transparency.ToString(), q))
+            // 1. Filter Palette Items
+            FilteredPaletteItems.Clear();
+            var q = SearchFilter?.Trim() ?? string.Empty;
+
+            foreach (var item in PaletteItems)
             {
-                FilteredPaletteItems.Add(item);
+                if (MatchesFilter(item.DisplayName, item.BlockId, item.Transparency.ToString(), q))
+                {
+                    FilteredPaletteItems.Add(item);
+                }
             }
+
+            // 2. Filter Individual Blocks (virtualized collection with performance cap)
+            FilteredIndividualBlocks.Clear();
+            IEnumerable<IndividualBlockItemViewModel> blockQuery = AllIndividualBlocks;
+
+            // Group / Transparency filter
+            if (!string.IsNullOrWhiteSpace(SelectedGroupType) &&
+                !string.Equals(SelectedGroupType, "All", StringComparison.OrdinalIgnoreCase))
+            {
+                blockQuery = blockQuery.Where(b => string.Equals(b.Transparency.ToString(), SelectedGroupType, StringComparison.OrdinalIgnoreCase));
+            }
+
+            // Text search / Block ID filter
+            if (!string.IsNullOrEmpty(q))
+            {
+                blockQuery = blockQuery.Where(b =>
+                    b.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    b.BlockId.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    b.StateString.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    b.CoordinatesDisplay.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    b.X.ToString().Equals(q, StringComparison.OrdinalIgnoreCase) ||
+                    b.Y.ToString().Equals(q, StringComparison.OrdinalIgnoreCase) ||
+                    b.Z.ToString().Equals(q, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (GroupByType)
+            {
+                blockQuery = blockQuery.OrderBy(b => b.Transparency.ToString()).ThenBy(b => b.DisplayName);
+            }
+
+            const int maxDisplayItems = 10000;
+            int count = 0;
+            foreach (var block in blockQuery)
+            {
+                FilteredIndividualBlocks.Add(block);
+                if (++count >= maxDisplayItems) break;
+            }
+
+            SelectedPaletteItem = targetPalette is not null && FilteredPaletteItems.Contains(targetPalette)
+                ? targetPalette
+                : null;
+
+            SelectedIndividualBlock = targetIndividual is not null && FilteredIndividualBlocks.Contains(targetIndividual)
+                ? targetIndividual
+                : null;
         }
-
-        // 2. Filter Individual Blocks (virtualized collection with performance cap)
-        FilteredIndividualBlocks.Clear();
-        IEnumerable<IndividualBlockItemViewModel> blockQuery = AllIndividualBlocks;
-
-        // Group / Transparency filter
-        if (!string.Equals(SelectedGroupType, "All", StringComparison.OrdinalIgnoreCase))
+        finally
         {
-            blockQuery = blockQuery.Where(b => string.Equals(b.Transparency.ToString(), SelectedGroupType, StringComparison.OrdinalIgnoreCase));
-        }
-
-        // Text search / Block ID filter
-        if (!string.IsNullOrEmpty(q))
-        {
-            blockQuery = blockQuery.Where(b =>
-                b.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                b.BlockId.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                b.StateString.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                b.CoordinatesDisplay.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                b.X.ToString().Equals(q, StringComparison.OrdinalIgnoreCase) ||
-                b.Y.ToString().Equals(q, StringComparison.OrdinalIgnoreCase) ||
-                b.Z.ToString().Equals(q, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (GroupByType)
-        {
-            blockQuery = blockQuery.OrderBy(b => b.Transparency.ToString()).ThenBy(b => b.DisplayName);
-        }
-
-        const int maxDisplayItems = 10000;
-        int count = 0;
-        foreach (var block in blockQuery)
-        {
-            FilteredIndividualBlocks.Add(block);
-            if (++count >= maxDisplayItems) break;
+            _isUpdatingSelection = false;
         }
     }
 
     private bool MatchesFilter(string displayName, string blockId, string transparency, string query)
     {
-        bool groupMatch = string.Equals(SelectedGroupType, "All", StringComparison.OrdinalIgnoreCase) ||
+        bool groupMatch = string.IsNullOrWhiteSpace(SelectedGroupType) ||
+                          string.Equals(SelectedGroupType, "All", StringComparison.OrdinalIgnoreCase) ||
                           string.Equals(transparency, SelectedGroupType, StringComparison.OrdinalIgnoreCase);
 
         if (!groupMatch) return false;
@@ -286,11 +343,31 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
     [RelayCommand]
     public void SelectBlock(BlockPaletteItemViewModel? item)
     {
-        SelectedPaletteItem = item;
+        if (item is null && _activeIndividualBlock is not null)
+        {
+            _activeIndividualBlock.IsSelected = false;
+        }
+
+        _isUpdatingSelection = true;
+        try
+        {
+            _activePaletteItem = item;
+            SelectedPaletteItem = item is not null && FilteredPaletteItems.Contains(item) ? item : null;
+            if (item is null)
+            {
+                _activeIndividualBlock = null;
+                SelectedIndividualBlock = null;
+            }
+        }
+        finally
+        {
+            _isUpdatingSelection = false;
+        }
+
         if (item is null)
         {
-            SelectedBlockInfo = "No block selected";
-            SelectedVoxelCoord = null;
+            ResetInspectorSelection();
+            IndividualBlockSelected?.Invoke(this, null);
             BlockHighlightRequested?.Invoke(this, null);
             BlockCoordinateSelected?.Invoke(this, null);
             return;
@@ -319,16 +396,37 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
     [RelayCommand]
     public void SelectIndividualBlock(IndividualBlockItemViewModel? block)
     {
-        if (SelectedIndividualBlock is not null)
+        if (_activeIndividualBlock is not null && !ReferenceEquals(_activeIndividualBlock, block))
         {
-            SelectedIndividualBlock.IsSelected = false;
+            _activeIndividualBlock.IsSelected = false;
         }
 
-        SelectedIndividualBlock = block;
+        _isUpdatingSelection = true;
+        try
+        {
+            _activeIndividualBlock = block;
+            SelectedIndividualBlock = block is not null && FilteredIndividualBlocks.Contains(block) ? block : null;
+            if (block is not null)
+            {
+                // Keep palette selection synchronized
+                var paletteItem = PaletteItems.FirstOrDefault(p => string.Equals(p.BlockId, block.BlockId, StringComparison.OrdinalIgnoreCase));
+                _activePaletteItem = paletteItem;
+                SelectedPaletteItem = paletteItem is not null && FilteredPaletteItems.Contains(paletteItem) ? paletteItem : null;
+            }
+            else
+            {
+                _activePaletteItem = null;
+                SelectedPaletteItem = null;
+            }
+        }
+        finally
+        {
+            _isUpdatingSelection = false;
+        }
+
         if (block is null)
         {
-            SelectedBlockInfo = "No block selected";
-            SelectedVoxelCoord = null;
+            ResetInspectorSelection();
             IndividualBlockSelected?.Invoke(this, null);
             BlockCoordinateSelected?.Invoke(this, null);
             BlockHighlightRequested?.Invoke(this, null);
@@ -346,12 +444,22 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
         SelectedBlockTransparency = block.TransparencyBadge;
         SelectedBlockInfo = $"{block.DisplayName} at ({block.Position.X}, {block.Position.Y}, {block.Position.Z})";
 
-        // Keep palette selection synchronized
-        SelectedPaletteItem = PaletteItems.FirstOrDefault(p => string.Equals(p.BlockId, block.BlockId, StringComparison.OrdinalIgnoreCase));
-
         IndividualBlockSelected?.Invoke(this, block);
         BlockCoordinateSelected?.Invoke(this, block.Position);
         BlockHighlightRequested?.Invoke(this, block.BlockId);
+    }
+
+    private void ResetInspectorSelection()
+    {
+        SelectedBlockInfo = "No block selected";
+        SelectedBlockPosition = "X: 0, Y: 0, Z: 0";
+        SelectedVoxelCoord = null;
+        SelectedBlockId = "minecraft:stone";
+        SelectedBlockState = "minecraft:stone";
+        SelectedBlockMaterial = "Stone";
+        SelectedBlockPaletteIndex = 0;
+        SelectedBlockColorHex = "#808080";
+        SelectedBlockTransparency = "Opaque";
     }
 
     public void SelectVoxel(VoxelPosition position, string? blockId = null, string? blockState = null)
@@ -373,6 +481,8 @@ public sealed partial class BlockWorkspaceViewModel : ObservableObject
         var dynamicBlock = new IndividualBlockItemViewModel
         {
             Position = position,
+            LocalPosition = position,
+            GridOrigin = VoxelPosition.Zero,
             BlockId = id,
             DisplayName = info.DisplayName,
             StateString = blockState ?? id,

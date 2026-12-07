@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using NEXUS3D.Domain.Mathematics;
 using NEXUS3D.Domain.Meshes;
@@ -110,63 +111,115 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
 
     private static void SynchronizeUsmSkeletonChanges(Scene3D scene, BedrockGeometryDocument document)
     {
-        for (int gIdx = 0; gIdx < document.Geometries.Count && gIdx < scene.Skeletons.Count; gIdx++)
+        var boneNodeByGeoBoneIndex = new Dictionary<(int GeometryIndex, int BoneOrderIndex), SceneNode>();
+        var sceneNodeByName = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
+        foreach (var node in scene.Graph.Traverse())
         {
-            Models.BedrockGeometry geo = document.Geometries[gIdx];
-            SkeletonData skeleton = scene.Skeletons[gIdx];
+            var props = node.Object?.Properties;
+            bool isCubeNode = props is not null &&
+                              (props.ContainsKey("bedrock.cubeIndex") ||
+                               props.ContainsKey("bedrock.validCubeIndex") ||
+                               props.ContainsKey("CubeId") ||
+                               props.ContainsKey("bedrock.cubeId"));
 
-            var usmBoneByName = new Dictionary<string, BoneData>(StringComparer.Ordinal);
-            var boneNames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (BoneData b in skeleton.Bones)
+            if (!isCubeNode && props is not null && TryGetInt(props, "bedrock.boneOrderIndex", out int boneOrderIdx))
             {
-                usmBoneByName.TryAdd(b.Name, b);
-                boneNames.Add(b.Name);
+                int geoIdx = TryGetInt(props, "bedrock.geometryIndex", out int gIdxProp) ? gIdxProp : 0;
+                boneNodeByGeoBoneIndex.TryAdd((geoIdx, boneOrderIdx), node);
             }
 
-            var sceneNodeByName = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
-            foreach (var node in scene.Graph.Traverse())
+            if (!isCubeNode)
             {
                 sceneNodeByName.TryAdd(node.Name, node);
             }
+        }
 
-            foreach (BedrockBone bedrockBone in geo.Bones)
+        for (int gIdx = 0; gIdx < document.Geometries.Count; gIdx++)
+        {
+            Models.BedrockGeometry geo = document.Geometries[gIdx];
+            SkeletonData? skeleton = gIdx < scene.Skeletons.Count ? scene.Skeletons[gIdx] : null;
+
+            var usmBoneByName = new Dictionary<string, BoneData>(StringComparer.Ordinal);
+            var boneNames = new HashSet<string>(StringComparer.Ordinal);
+            if (skeleton is not null)
             {
-                if (!usmBoneByName.TryGetValue(bedrockBone.Name, out BoneData? usmBone))
+                foreach (BoneData b in skeleton.Bones)
                 {
-                    continue;
+                    usmBoneByName.TryAdd(b.Name, b);
+                    boneNames.Add(b.Name);
+                }
+            }
+
+            foreach (BedrockBone b in geo.Bones)
+            {
+                if (!string.IsNullOrWhiteSpace(b.Name))
+                {
+                    boneNames.Add(b.Name);
+                }
+            }
+
+            for (int bIdx = 0; bIdx < geo.Bones.Count; bIdx++)
+            {
+                BedrockBone bedrockBone = geo.Bones[bIdx];
+
+                BoneData? usmBone = null;
+                if (skeleton is not null)
+                {
+                    if (bIdx < skeleton.Bones.Count &&
+                        (boneNodeByGeoBoneIndex.ContainsKey((gIdx, bIdx)) ||
+                         skeleton.Bones.Count == geo.Bones.Count ||
+                         string.Equals(skeleton.Bones[bIdx].Name, bedrockBone.Name, StringComparison.Ordinal)))
+                    {
+                        usmBone = skeleton.Bones[bIdx];
+                    }
+                    else if (!string.IsNullOrWhiteSpace(bedrockBone.Name))
+                    {
+                        usmBoneByName.TryGetValue(bedrockBone.Name, out usmBone);
+                    }
                 }
 
-                bedrockBone.Pivot = BedrockCoordinateConverter.UsmPositionToBedrock(usmBone.Pivot);
-                bedrockBone.Rotation = BedrockCoordinateConverter.UsmEulerToBedrockRotation(usmBone.BindRotationDegrees);
-                bedrockBone.Binding = usmBone.BindingExpression;
-
-                foreach (BoneLocator usmLoc in usmBone.Locators)
+                if (usmBone is not null)
                 {
-                    if (bedrockBone.Locators.TryGetValue(usmLoc.Name, out BedrockLocator? existingLoc))
+                    bedrockBone.Pivot = BedrockCoordinateConverter.UsmPositionToBedrock(usmBone.Pivot);
+                    bedrockBone.Rotation = BedrockCoordinateConverter.UsmEulerToBedrockRotation(usmBone.BindRotationDegrees);
+                    bedrockBone.Binding = usmBone.BindingExpression;
+
+                    foreach (BoneLocator usmLoc in usmBone.Locators)
                     {
-                        existingLoc.Offset = BedrockCoordinateConverter.UsmPositionToBedrock(usmLoc.Offset);
-                        existingLoc.Rotation = usmLoc.RotationDegrees.HasValue
-                            ? BedrockCoordinateConverter.UsmEulerToBedrockRotation(usmLoc.RotationDegrees.Value)
-                            : null;
-                        existingLoc.IgnoreInheritedScale = usmLoc.IgnoreInheritedScale;
-                    }
-                    else
-                    {
-                        bedrockBone.Locators[usmLoc.Name] = new BedrockLocator
+                        if (bedrockBone.Locators.TryGetValue(usmLoc.Name, out BedrockLocator? existingLoc))
                         {
-                            Name = usmLoc.Name,
-                            Offset = BedrockCoordinateConverter.UsmPositionToBedrock(usmLoc.Offset),
-                            Rotation = usmLoc.RotationDegrees.HasValue
+                            existingLoc.Offset = BedrockCoordinateConverter.UsmPositionToBedrock(usmLoc.Offset);
+                            existingLoc.Rotation = usmLoc.RotationDegrees.HasValue
                                 ? BedrockCoordinateConverter.UsmEulerToBedrockRotation(usmLoc.RotationDegrees.Value)
-                                : null,
-                            IgnoreInheritedScale = usmLoc.IgnoreInheritedScale,
-                            IsObjectForm = usmLoc.RotationDegrees.HasValue || usmLoc.IgnoreInheritedScale.HasValue
-                        };
+                                : null;
+                            existingLoc.IgnoreInheritedScale = usmLoc.IgnoreInheritedScale;
+                        }
+                        else
+                        {
+                            bedrockBone.Locators[usmLoc.Name] = new BedrockLocator
+                            {
+                                Name = usmLoc.Name,
+                                Offset = BedrockCoordinateConverter.UsmPositionToBedrock(usmLoc.Offset),
+                                Rotation = usmLoc.RotationDegrees.HasValue
+                                    ? BedrockCoordinateConverter.UsmEulerToBedrockRotation(usmLoc.RotationDegrees.Value)
+                                    : null,
+                                IgnoreInheritedScale = usmLoc.IgnoreInheritedScale,
+                                IsObjectForm = usmLoc.RotationDegrees.HasValue || usmLoc.IgnoreInheritedScale.HasValue
+                            };
+                        }
                     }
                 }
 
-                // Synchronize child cube nodes under bone node
-                if (sceneNodeByName.TryGetValue(bedrockBone.Name, out SceneNode? boneNode))
+                // Match child cube nodes under the bone's own (gIdx, bIdx) SceneNode (name fallback only when index metadata is absent)
+                SceneNode? boneNode = null;
+                if (!boneNodeByGeoBoneIndex.TryGetValue((gIdx, bIdx), out boneNode) &&
+                    boneNodeByGeoBoneIndex.Count == 0 &&
+                    !string.IsNullOrWhiteSpace(bedrockBone.Name))
+                {
+                    sceneNodeByName.TryGetValue(bedrockBone.Name, out boneNode);
+                }
+
+                if (boneNode is not null)
                 {
                     SynchronizeBoneCubes(boneNode, bedrockBone, boneNames);
                 }
@@ -306,13 +359,18 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
                 {
                     foreach (Voxel v in grid.Voxels)
                     {
-                        if (v.IsAir) continue;
-                        rootBone.Cubes.Add(new BedrockCube
+                        var state = v.State ?? (grid.Palette.TryGet(v.PaletteIndex, out var entry) ? entry?.State : null);
+                        if (state is null || state.IsAir) continue;
+                        geo.Description.TextureWidth = geo.Description.TextureHeight = MinecraftBlockColors.AtlasSize;
+                        var pos = v.Position + grid.Origin;
+                        var cube = new BedrockCube
                         {
-                            Origin = new Vector3D(v.Position.X, v.Position.Y, v.Position.Z),
-                            Size = grid.VoxelSize.ToVector3D(),
-                            Uv = BedrockCubeUv.CreateBoxUv(0, 0)
-                        });
+                            Origin = new Vector3D(-1.0 - pos.X, pos.Y, pos.Z),
+                            Size = new Vector3D(1, 1, 1),
+                            Uv = MinecraftBlockColors.UvFor(state)
+                        };
+                        cube.ExtensionData.Set("nexus_block", JsonSerializer.SerializeToElement(state.GetCanonicalStateKey()));
+                        rootBone.Cubes.Add(cube);
                     }
                 }
 
@@ -358,13 +416,18 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
 
     private static bool IsCubeNode(SceneNode node, IReadOnlySet<string>? boneNames = null)
     {
-        if (boneNames is not null && boneNames.Contains(node.Name)) return false;
         if (node.Object is null) return false;
         var p = node.Object.Properties;
-        return p.ContainsKey("CubeId") ||
-               p.ContainsKey("bedrock.cubeId") ||
-               p.ContainsKey("bedrock.cubeIndex") ||
-               p.ContainsKey("Origin") ||
+        if (p.ContainsKey("bedrock.cubeIndex") ||
+            p.ContainsKey("bedrock.validCubeIndex") ||
+            p.ContainsKey("CubeId") ||
+            p.ContainsKey("bedrock.cubeId"))
+        {
+            return true;
+        }
+        if (p.ContainsKey("bedrock.boneOrderIndex")) return false;
+        if (boneNames is not null && boneNames.Contains(node.Name)) return false;
+        return p.ContainsKey("Origin") ||
                p.ContainsKey("bedrock.origin") ||
                node.Name.Contains("_cube_") ||
                node.Object.Meshes.Count > 0;
@@ -398,8 +461,14 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
             var cubeNode = cubeNodes[i];
             int targetIdx = -1;
             if (cubeNode.Object is not null &&
-                TryGetInt(cubeNode.Object.Properties, "bedrock.cubeIndex", out int cIdx) &&
-                cIdx >= 0 && cIdx < bedrockBone.Cubes.Count)
+                TryGetInt(cubeNode.Object.Properties, "bedrock.validCubeIndex", out int validIdx) &&
+                validIdx >= 0 && validIdx < bedrockBone.Cubes.Count)
+            {
+                targetIdx = validIdx;
+            }
+            else if (cubeNode.Object is not null &&
+                     TryGetInt(cubeNode.Object.Properties, "bedrock.cubeIndex", out int cIdx) &&
+                     cIdx >= 0 && cIdx < bedrockBone.Cubes.Count)
             {
                 targetIdx = cIdx;
             }
@@ -463,6 +532,18 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
                 TryGetBool(obj.Properties, "bedrock.mirror", out mir))
             {
                 existingCube.Mirror = mir;
+            }
+
+            if (TryGetBoxUv(obj.Properties, out var boxUv) && boxUv is not null)
+            {
+                if (boxUv.Mode == BedrockUvMode.BoxUv)
+                {
+                    existingCube.Uv = boxUv;
+                }
+                else if (boxUv.Mode == BedrockUvMode.PerFaceUv && existingCube.Uv?.Mode != BedrockUvMode.PerFaceUv)
+                {
+                    existingCube.Uv = boxUv;
+                }
             }
         }
 
@@ -586,7 +667,7 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
         if (props.TryGetValue(key, out var elem))
         {
             if (elem.ValueKind == JsonValueKind.Number && elem.TryGetInt32(out value)) return true;
-            if (elem.ValueKind == JsonValueKind.String && int.TryParse(elem.GetString(), out value)) return true;
+            if (elem.ValueKind == JsonValueKind.String && int.TryParse(elem.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) return true;
         }
         return false;
     }
@@ -596,8 +677,8 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
         value = 0;
         if (props.TryGetValue(key, out var elem))
         {
-            if (elem.ValueKind == JsonValueKind.Number && elem.TryGetDouble(out value)) return true;
-            if (elem.ValueKind == JsonValueKind.String && double.TryParse(elem.GetString(), out value)) return true;
+            if (elem.ValueKind == JsonValueKind.Number && elem.TryGetDouble(out value) && double.IsFinite(value)) return true;
+            if (elem.ValueKind == JsonValueKind.String && double.TryParse(elem.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value)) return true;
         }
         return false;
     }
@@ -620,20 +701,25 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
 
         if (elem.ValueKind == JsonValueKind.Array && elem.GetArrayLength() >= 3)
         {
-            double x = elem[0].GetDouble();
-            double y = elem[1].GetDouble();
-            double z = elem[2].GetDouble();
-            vec = new Vector3D(x, y, z);
-            return true;
+            if (elem[0].TryGetDouble(out double x) &&
+                elem[1].TryGetDouble(out double y) &&
+                elem[2].TryGetDouble(out double z) &&
+                double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z))
+            {
+                vec = new Vector3D(x, y, z);
+                return true;
+            }
+            return false;
         }
 
         if (elem.ValueKind == JsonValueKind.String)
         {
             var parts = elem.GetString()?.Split(',', StringSplitOptions.TrimEntries);
             if (parts is { Length: >= 3 } &&
-                double.TryParse(parts[0], out double x) &&
-                double.TryParse(parts[1], out double y) &&
-                double.TryParse(parts[2], out double z))
+                double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
+                double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y) &&
+                double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double z) &&
+                double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z))
             {
                 vec = new Vector3D(x, y, z);
                 return true;
@@ -648,11 +734,12 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
         uv = null;
         if (props.TryGetValue("bedrock.boxUvOffset", out var elem) &&
             elem.ValueKind == JsonValueKind.Array &&
-            elem.GetArrayLength() >= 2)
+            elem.GetArrayLength() >= 2 &&
+            elem[0].TryGetDouble(out double bx) &&
+            elem[1].TryGetDouble(out double by) &&
+            double.IsFinite(bx) && double.IsFinite(by))
         {
-            double u = elem[0].GetDouble();
-            double v = elem[1].GetDouble();
-            uv = BedrockCubeUv.CreateBoxUv(u, v);
+            uv = BedrockCubeUv.CreateBoxUv(bx, by);
             return true;
         }
 
@@ -668,7 +755,10 @@ public sealed class SceneToBedrockGeometryConverter : ISceneToBedrockGeometryCon
                 }
 
                 var parts = text.Trim('[', ']').Split(',', StringSplitOptions.TrimEntries);
-                if (parts.Length >= 2 && double.TryParse(parts[0], out double u) && double.TryParse(parts[1], out double v))
+                if (parts.Length >= 2 &&
+                    double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double u) &&
+                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) &&
+                    double.IsFinite(u) && double.IsFinite(v))
                 {
                     uv = BedrockCubeUv.CreateBoxUv(u, v);
                     return true;

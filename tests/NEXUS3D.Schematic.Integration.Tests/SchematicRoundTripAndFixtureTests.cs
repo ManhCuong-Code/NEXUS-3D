@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using NEXUS3D.App.Bootstrap;
+using NEXUS3D.Domain.Mathematics;
 using NEXUS3D.Domain.Voxels;
 using NEXUS3D.Formats.Schematic.BlockEntities;
 using NEXUS3D.Formats.Schematic.BlockStates;
 using NEXUS3D.Formats.Schematic.Common;
+using NEXUS3D.Formats.Schematic.Conversion;
 using NEXUS3D.Formats.Schematic.Legacy;
 using NEXUS3D.Formats.Schematic.Nbt.Compression;
 using NEXUS3D.Formats.Schematic.Nbt.IO;
@@ -227,6 +229,73 @@ public sealed class SchematicRoundTripAndFixtureTests
                 try { Directory.Delete(tempRoot, recursive: true); } catch { }
             }
         }
+    }
+
+    [Fact]
+    public void SchematicToSceneConverter_WithNonZeroOffset_SetsOriginOnlyAndKeepsNodeTransformIdentity()
+    {
+        var palette = new SchematicPalette();
+        int airIdx = palette.GetOrAdd(BlockStateParser.Parse("minecraft:air"));
+        int stoneIdx = palette.GetOrAdd(BlockStateParser.Parse("minecraft:stone"));
+        int unusedGoldIdx = palette.GetOrAdd(BlockStateParser.Parse("minecraft:gold_block"));
+        _ = unusedGoldIdx;
+
+        // 3x2x2 schematic with Y-Z-X indexing: place stone at (2, 1, 1) and air at (0, 0, 0) with a block entity
+        var dims = new SchematicDimensions(3, 2, 2);
+        int[] indices = new int[dims.GetCheckedVolume()];
+        Array.Fill(indices, airIdx);
+        indices[SchematicIndexing.ToIndex(2, 1, 1, dims.Width, dims.Length)] = stoneIdx;
+
+        var signNbt = new NbtCompoundTag("Data");
+        signNbt.PutString("Text1", "{\"text\":\"Offset Marker\"}");
+
+        var doc = new SchematicDocument
+        {
+            Format = SchematicFormatId.SpongeV2,
+            FormatVersion = 2,
+            DataVersion = 3465,
+            Dimensions = dims,
+            Offset = new SchematicOffset(-12, 64, 7),
+            Palette = palette,
+            BlockIndices = indices,
+            BlockEntities =
+            [
+                new SchematicBlockEntity
+                {
+                    Id = "minecraft:sign",
+                    Position = new VoxelPosition(0, 0, 0),
+                    Data = signNbt,
+                    SourceVersion = 2
+                }
+            ]
+        };
+
+        var converter = new SchematicToSceneConverter();
+        var (scene, _) = converter.Convert(doc, new SchematicMappingOptions { IncludeAirVoxels = false });
+
+        var node = Assert.Single(scene.Graph.Root.Children);
+        Assert.Equal(Vector3D.Zero, node.LocalTransform.Position);
+        Assert.Equal(QuaternionD.Identity, node.LocalTransform.Rotation);
+        Assert.Equal(Vector3D.One, node.LocalTransform.Scale);
+        Assert.Equal(Matrix4x4D.Identity, node.GetWorldMatrix());
+
+        var grid = Assert.Single(node.Object!.VoxelGrids);
+        Assert.Equal(new VoxelPosition(-12, 64, 7), grid.Origin);
+        Assert.Equal(new VoxelGridBounds(VoxelPosition.Zero, new VoxelPosition(2, 1, 1)), grid.Bounds);
+        Assert.Equal(".schem", scene.Metadata.Source?.OriginalExtension);
+
+        // Non-air block + air voxel carrying a block entity are preserved; plain air voxels are filtered
+        Assert.Equal(2, grid.GetVoxelCount());
+        Assert.True(grid.TryGetVoxel(new VoxelPosition(2, 1, 1), out var stoneVoxel) && stoneVoxel!.State?.Name == "stone");
+        Assert.True(grid.TryGetVoxel(new VoxelPosition(0, 0, 0), out var signVoxel) && signVoxel!.BlockEntity is not null);
+
+        // Full palette (including unused gold_block) is preserved
+        Assert.Contains(grid.Palette.Entries, e => e.State.GetFullIdentifier() == "minecraft:gold_block");
+
+        // IncludeAirVoxels = true retains all 3*2*2 = 12 voxels
+        var (sceneWithAir, _) = converter.Convert(doc, new SchematicMappingOptions { IncludeAirVoxels = true });
+        var gridWithAir = Assert.Single(Assert.Single(sceneWithAir.Graph.Root.Children).Object!.VoxelGrids);
+        Assert.Equal(12, gridWithAir.GetVoxelCount());
     }
 
     private static SchematicDocument CreateSampleDocument(

@@ -499,6 +499,7 @@ public sealed class BedrockGeometryParser
 
             if (boneElem.TryGetProperty("rotation", out JsonElement rotProp))
             {
+                bone.HasExplicitRotation = true;
                 if (TryParseVector3D(rotProp, out Vector3D rot))
                 {
                     bone.Rotation = rot;
@@ -675,6 +676,8 @@ public sealed class BedrockGeometryParser
             string cubePath = $"{cubesPath}[{cubeIdx}]";
             if (cubeElem.ValueKind != JsonValueKind.Object)
             {
+                bone.MalformedCubeEntryCount++;
+                bone.MalformedCubeIndices.Add(cubeIdx);
                 diagnostics.Add(new BedrockGeometryDiagnostic(
                     JsonFormatErrorCodes.TypeMismatch,
                     $"Cube at '{cubePath}' must be a JSON object.",

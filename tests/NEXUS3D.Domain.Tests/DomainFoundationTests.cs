@@ -13,7 +13,7 @@ public sealed class DomainFoundationTests
     [InlineData("castle.schem", ModelFormatType.Schematic)]
     [InlineData("lobby.schematic", ModelFormatType.Schematic)]
     [InlineData("build.litematic", ModelFormatType.Schematic)]
-    [InlineData("dragon.obj", ModelFormatType.Obj)]
+    [InlineData("dragon.schem", ModelFormatType.Schematic)]
     [InlineData("sword.json", ModelFormatType.VoxelJson)]
     [InlineData("chair.voxel.json", ModelFormatType.VoxelJson)]
     [InlineData("golem.geo.json", ModelFormatType.BedrockGeometry)]
@@ -32,7 +32,7 @@ public sealed class DomainFoundationTests
             name: "Standard Schematic to OBJ",
             description: "Test profile",
             sourceFormat: ModelFormatType.Schematic,
-            targetFormat: ModelFormatType.Obj,
+            targetFormat: ModelFormatType.Schematic,
             scaleFactor: 1.0);
 
         OperationResult result = ConversionDomainRules.ValidateProfile(profile);
@@ -45,7 +45,7 @@ public sealed class DomainFoundationTests
         var profile = new ConversionProfile
         {
             Name = "Invalid Scale Profile",
-            SourceFormat = ModelFormatType.Obj,
+            SourceFormat = ModelFormatType.Schematic,
             TargetFormat = ModelFormatType.Schematic,
             ScaleFactor = -5.0
         };
@@ -74,9 +74,9 @@ public sealed class DomainFoundationTests
         var record = new ConversionHistoryRecord(
             jobName: "Tower Conversion",
             sourceFilePath: "tower.schem",
-            targetFilePath: "tower.obj",
+            targetFilePath: "tower.schem",
             sourceFormat: ModelFormatType.Schematic,
-            targetFormat: ModelFormatType.Obj,
+            targetFormat: ModelFormatType.Schematic,
             sourceSizeBytes: 2048);
 
         Assert.Equal(ConversionStatus.Pending, record.Status);

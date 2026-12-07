@@ -190,7 +190,10 @@ public sealed partial class ObjectInspectorViewModel : ObservableObject
                 BoundsSizeDisplay = "(0.0, 0.0, 0.0)";
             }
 
-            TriangleCount = node.Object?.Meshes.Sum(m => m.Faces.Count) ?? 0;
+            TriangleCount = node.Object?.Meshes.Sum(m =>
+                m.Topology is MeshTopology.Lines or MeshTopology.Points
+                    ? 0
+                    : m.Faces.Sum(f => Math.Max(0, f.VertexIndices.Count - 2))) ?? 0;
             VertexCount = node.Object?.Meshes.Sum(m => m.Vertices.Count) ?? 0;
             VoxelCount = node.Object?.VoxelGrids.Sum(v => v.GetVoxelCount()) ?? 0;
 
@@ -216,28 +219,72 @@ public sealed partial class ObjectInspectorViewModel : ObservableObject
 
             // Material & Texture
             var firstMesh = node.Object?.Meshes.FirstOrDefault();
-            if (firstMesh?.Faces.FirstOrDefault()?.MaterialId is { } matId &&
-                scene?.Materials.Materials.FirstOrDefault(m => m.Id == matId) is { } mat)
+            var matId = firstMesh?.Faces.FirstOrDefault(f => f.MaterialId.HasValue)?.MaterialId
+                ?? firstMesh?.Submeshes.FirstOrDefault(s => s.MaterialId.HasValue)?.MaterialId;
+
+            if (matId.HasValue &&
+                scene?.Materials.Materials.FirstOrDefault(m => m.Id == matId.Value) is { } mat)
             {
                 MaterialName = mat.Name;
-                if (mat.TextureSlots.TryGetValue(SelectedSlot, out var slot))
+
+                TextureSlot? slot = null;
+                if (!mat.TextureSlots.TryGetValue(SelectedSlot, out slot) &&
+                    string.Equals(SelectedSlot, "Albedo", StringComparison.OrdinalIgnoreCase))
                 {
-                    TextureSummary = $"Slot '{SelectedSlot}': Texture {slot.TextureId}";
+                    if (!mat.TextureSlots.TryGetValue("Diffuse", out slot))
+                    {
+                        mat.TextureSlots.TryGetValue("map_Kd", out slot);
+                    }
+                }
+
+                if (slot is not null)
+                {
+                    string? texPath = !string.IsNullOrWhiteSpace(slot.Channel)
+                        ? slot.Channel
+                        : scene?.Textures.FirstOrDefault(t => t.Id == slot.TextureId) is { } texData
+                            ? (texData.Reference.RelativePath ?? texData.Name)
+                            : null;
+
+                    TextureSummary = !string.IsNullOrWhiteSpace(texPath)
+                        ? Path.GetFileName(texPath)
+                        : $"Slot '{SelectedSlot}': Texture {slot.TextureId}";
+
                     UvOffsetX = slot.Offset.X;
                     UvOffsetY = slot.Offset.Y;
                     UvScaleX = slot.Scale.X;
                     UvScaleY = slot.Scale.Y;
                     UvRotation = slot.Rotation;
                 }
+                else if (mat.CustomProperties.TryGetValue("diffuseTexture", out var dtElem) &&
+                         dtElem.ValueKind == System.Text.Json.JsonValueKind.String &&
+                         !string.IsNullOrWhiteSpace(dtElem.GetString()))
+                {
+                    TextureSummary = Path.GetFileName(dtElem.GetString()!);
+                    UvOffsetX = 0;
+                    UvOffsetY = 0;
+                    UvScaleX = 1.0;
+                    UvScaleY = 1.0;
+                    UvRotation = 0;
+                }
                 else
                 {
-                    TextureSummary = $"Slot '{SelectedSlot}': None";
+                    TextureSummary = "No Texture";
+                    UvOffsetX = 0;
+                    UvOffsetY = 0;
+                    UvScaleX = 1.0;
+                    UvScaleY = 1.0;
+                    UvRotation = 0;
                 }
             }
             else
             {
                 MaterialName = "Default Surface";
                 TextureSummary = "None";
+                UvOffsetX = 0;
+                UvOffsetY = 0;
+                UvScaleX = 1.0;
+                UvScaleY = 1.0;
+                UvRotation = 0;
             }
         }
         finally

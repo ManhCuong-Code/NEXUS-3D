@@ -187,7 +187,6 @@ public static class ViewerProfileRegistry
 
     public static IViewerProfile ResolveForFormat(ModelFormatType formatType) => formatType switch
     {
-        ModelFormatType.Obj => Mesh,
         ModelFormatType.Schematic => Block,
         ModelFormatType.VoxelJson => Voxel,
         ModelFormatType.BedrockGeometry => Bedrock,

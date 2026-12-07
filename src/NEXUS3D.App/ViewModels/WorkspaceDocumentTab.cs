@@ -65,6 +65,8 @@ public sealed partial class WorkspaceDocumentTab : ObservableObject
     [ObservableProperty]
     private int _voxelCount;
 
+    public bool IsWarningDismissed { get; set; }
+
     public string FormatBadge => FormatDescriptor?.ShortCode ?? FormatType.ToString().ToUpperInvariant();
 
     public string FormatColor => Category switch

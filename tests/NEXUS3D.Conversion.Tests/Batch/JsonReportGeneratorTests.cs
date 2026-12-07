@@ -12,10 +12,10 @@ public sealed class JsonReportGeneratorTests
     public void GenerateJson_ValidBatchJobResult_ShouldProduceValidStructuredJson()
     {
         var jobId = Guid.NewGuid();
-        var item1 = new BatchJobItem(jobId, "input1.obj", "output1.schem", ModelFormatType.Obj, ModelFormatType.Schematic, 1200);
+        var item1 = new BatchJobItem(jobId, "input1.schem", "output1.schem", ModelFormatType.Schematic, ModelFormatType.Schematic, 1200);
         item1.MarkSucceeded(3400, 45);
 
-        var item2 = new BatchJobItem(jobId, "input2.obj", "output2.schem", ModelFormatType.Obj, ModelFormatType.Schematic, 1500);
+        var item2 = new BatchJobItem(jobId, "input2.schem", "output2.schem", ModelFormatType.Schematic, ModelFormatType.Schematic, 1500);
         item2.MarkFailed("PARSE_ERROR", "Unexpected EOF", 20);
 
         var result = new BatchJobResult(

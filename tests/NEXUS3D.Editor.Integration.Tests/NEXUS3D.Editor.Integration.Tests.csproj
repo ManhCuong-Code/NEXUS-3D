@@ -23,7 +23,6 @@
     <ProjectReference Include="..\..\src\NEXUS3D.Domain\NEXUS3D.Domain.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Rendering\NEXUS3D.Rendering.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Shared\NEXUS3D.Shared.csproj" />
-    <ProjectReference Include="..\..\src\NEXUS3D.Formats.Obj\NEXUS3D.Formats.Obj.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Formats.VoxelJson\NEXUS3D.Formats.VoxelJson.csproj" />
   </ItemGroup>
 

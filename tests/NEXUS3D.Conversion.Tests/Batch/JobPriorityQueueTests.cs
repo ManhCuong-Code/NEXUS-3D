@@ -12,10 +12,10 @@ public sealed class JobPriorityQueueTests
     {
         var queue = new JobPriorityQueue(TimeSpan.FromMinutes(10));
 
-        var lowJob = new BatchJob("LowJob", "out", ModelFormatType.Obj, BatchJobPriority.Low);
-        var normalJob = new BatchJob("NormalJob", "out", ModelFormatType.Obj, BatchJobPriority.Normal);
-        var criticalJob = new BatchJob("CriticalJob", "out", ModelFormatType.Obj, BatchJobPriority.Critical);
-        var highJob = new BatchJob("HighJob", "out", ModelFormatType.Obj, BatchJobPriority.High);
+        var lowJob = new BatchJob("LowJob", "out", ModelFormatType.Schematic, BatchJobPriority.Low);
+        var normalJob = new BatchJob("NormalJob", "out", ModelFormatType.Schematic, BatchJobPriority.Normal);
+        var criticalJob = new BatchJob("CriticalJob", "out", ModelFormatType.Schematic, BatchJobPriority.Critical);
+        var highJob = new BatchJob("HighJob", "out", ModelFormatType.Schematic, BatchJobPriority.High);
 
         await queue.EnqueueAsync(lowJob);
         await queue.EnqueueAsync(normalJob);
@@ -54,9 +54,9 @@ public sealed class JobPriorityQueueTests
     {
         var queue = new JobPriorityQueue(TimeSpan.FromMinutes(10));
 
-        var job1 = new BatchJob("Job1", "out", ModelFormatType.Obj, BatchJobPriority.Normal);
-        var job2 = new BatchJob("Job2", "out", ModelFormatType.Obj, BatchJobPriority.Normal);
-        var job3 = new BatchJob("Job3", "out", ModelFormatType.Obj, BatchJobPriority.Normal);
+        var job1 = new BatchJob("Job1", "out", ModelFormatType.Schematic, BatchJobPriority.Normal);
+        var job2 = new BatchJob("Job2", "out", ModelFormatType.Schematic, BatchJobPriority.Normal);
+        var job3 = new BatchJob("Job3", "out", ModelFormatType.Schematic, BatchJobPriority.Normal);
 
         await queue.EnqueueAsync(job1);
         await Task.Delay(10);
@@ -79,12 +79,12 @@ public sealed class JobPriorityQueueTests
         // Set aging interval to 100 milliseconds
         var queue = new JobPriorityQueue(TimeSpan.FromMilliseconds(100));
 
-        var lowJob = new BatchJob("OldLowJob", "out", ModelFormatType.Obj, BatchJobPriority.Low)
+        var lowJob = new BatchJob("OldLowJob", "out", ModelFormatType.Schematic, BatchJobPriority.Low)
         {
             EnqueuedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-5) // 5 seconds ago = 50 aging levels boost!
         };
 
-        var criticalJob = new BatchJob("FreshCriticalJob", "out", ModelFormatType.Obj, BatchJobPriority.Critical)
+        var criticalJob = new BatchJob("FreshCriticalJob", "out", ModelFormatType.Schematic, BatchJobPriority.Critical)
         {
             EnqueuedAtUtc = DateTimeOffset.UtcNow
         };
@@ -103,8 +103,8 @@ public sealed class JobPriorityQueueTests
     {
         var queue = new JobPriorityQueue(TimeSpan.FromMinutes(10));
 
-        var jobA = new BatchJob("JobA", "out", ModelFormatType.Obj, BatchJobPriority.Low);
-        var jobB = new BatchJob("JobB", "out", ModelFormatType.Obj, BatchJobPriority.Normal);
+        var jobA = new BatchJob("JobA", "out", ModelFormatType.Schematic, BatchJobPriority.Low);
+        var jobB = new BatchJob("JobB", "out", ModelFormatType.Schematic, BatchJobPriority.Normal);
 
         await queue.EnqueueAsync(jobA);
         await queue.EnqueueAsync(jobB);
@@ -124,7 +124,7 @@ public sealed class JobPriorityQueueTests
     {
         var queue = new JobPriorityQueue(TimeSpan.FromMinutes(10));
 
-        var job = new BatchJob("RemovableJob", "out", ModelFormatType.Obj, BatchJobPriority.Normal);
+        var job = new BatchJob("RemovableJob", "out", ModelFormatType.Schematic, BatchJobPriority.Normal);
         await queue.EnqueueAsync(job);
         Assert.Equal(1, queue.Count);
 

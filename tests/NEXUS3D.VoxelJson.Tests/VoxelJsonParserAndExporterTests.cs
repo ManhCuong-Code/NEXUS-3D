@@ -15,6 +15,33 @@ public sealed class VoxelJsonParserAndExporterTests
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", "Json", fileName));
 
     [Fact]
+    public async Task SharedOriginCuboidsSurviveSceneRoundTripAndSkippedEntryIsReported()
+    {
+        const string json = """
+            {"elements":[{"from":[0,0,0],"to":[4,1,1]},
+                         {"from":[0,0,0],"to":[2,4,1]},
+                         {"from":[8,8,8]}]}
+            """;
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var read = await new VoxelJsonFormatParser().ReadAsync(stream);
+        Assert.True(read.IsSuccess);
+        var scene = read.Scene!;
+        Assert.Equal(2, scene.CalculateStatistics().TotalVoxelCount);
+        Assert.Contains(scene.Metadata.Warnings, w => w.Message.Contains("2/3"));
+        Assert.Contains(scene.Metadata.Warnings, w => w.Message.Contains("$.elements[2].to"));
+        var (doc, _) = new NEXUS3D.Formats.VoxelJson.Conversion.SceneToVoxelJsonConverter().Convert(scene);
+        var output = new VoxelJsonExporter().ExportToString(doc, new VoxelJsonWriteOptions
+        {
+            TargetDialect = VoxelJsonDialect.MinecraftBlockModelCuboids
+        });
+        var records = new VoxelJsonParser().Parse(output).Document.Voxels;
+        Assert.Equal(2, records.Count);
+        Assert.All(records, r => Assert.Equal(Vector3D.Zero, r.Position));
+        Assert.Equal(new Vector3D(4, 1, 1), records[0].Size);
+        Assert.Equal(new Vector3D(2, 4, 1), records[1].Size);
+    }
+
+    [Fact]
     public void ParseFile_NexusVoxelGridV1Fixture_ParsesMetadataGridMaterialsLayersVoxelsAndExtensions()
     {
         var parser = new VoxelJsonParser();

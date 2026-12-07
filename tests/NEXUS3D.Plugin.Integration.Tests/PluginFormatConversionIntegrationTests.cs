@@ -1,3 +1,4 @@
+using NEXUS3D.Formats.Schematic.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NEXUS3D.Conversion.Abstractions;
@@ -7,8 +8,6 @@ using NEXUS3D.Conversion.Engine.Services;
 using NEXUS3D.Domain.Mathematics;
 using NEXUS3D.Domain.Scene;
 using NEXUS3D.Formats.Abstractions;
-using NEXUS3D.Formats.Obj;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Infrastructure.Formats;
 using NEXUS3D.Sample.Plugin;
 using Xunit;
@@ -114,18 +113,17 @@ public sealed class PluginFormatConversionIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task UniversalPipeline_RawVoxToObjConversion_Succeeds()
+    public async Task UniversalPipeline_RawVoxToSchematicConversion_Succeeds()
     {
         // 1. Setup DI container with OBJ and RawVox
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddDebug());
+        services.AddSchematicFormatServices();
 
         var formatRegistry = new FormatRegistry();
-        formatRegistry.RegisterDescriptor(new ObjFormatDescriptor());
         formatRegistry.RegisterDescriptor(new RawVoxFormatDescriptor());
         services.AddSingleton<IFormatRegistry>(formatRegistry);
 
-        services.AddObjFormatServices();
         services.AddSingleton<IFormatParser, RawVoxParser>();
         services.AddSingleton<IFormatExporter, RawVoxExporter>();
 
@@ -153,22 +151,20 @@ public sealed class PluginFormatConversionIntegrationTests : IDisposable
         """;
         await File.WriteAllTextAsync(inputPath, rawvoxData);
 
-        string outputPath = Path.Combine(_tempDirectory, "output.obj");
+        string outputPath = Path.Combine(_tempDirectory, "output.schem");
 
         // 3. Execute pipeline
         var request = new ConversionRequest(
             SourceFilePath: inputPath,
             TargetFilePath: outputPath,
             SourceFormat: NEXUS3D.Domain.Enums.ModelFormatType.Custom,
-            TargetFormat: NEXUS3D.Domain.Enums.ModelFormatType.Obj);
+            TargetFormat: NEXUS3D.Domain.Enums.ModelFormatType.Schematic);
 
         var result = await pipeline.ExecuteAsync(request);
 
         Assert.True(result.IsSuccess);
         Assert.True(File.Exists(outputPath));
 
-        string objText = await File.ReadAllTextAsync(outputPath);
-        Assert.Contains("v ", objText);
-        Assert.Contains("f ", objText);
+        Assert.True(new FileInfo(outputPath).Length > 0);
     }
 }

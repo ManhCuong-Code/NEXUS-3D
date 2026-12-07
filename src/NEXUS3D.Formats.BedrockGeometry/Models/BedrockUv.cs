@@ -56,6 +56,14 @@ public sealed class BedrockCubeUv
 
     public JsonExtensionData ExtensionData { get; set; } = new();
 
+    public bool HasValidValues =>
+        Mode switch
+        {
+            BedrockUvMode.BoxUv => BoxUvOffset.IsFinite(),
+            BedrockUvMode.PerFaceUv => Faces.Values.All(f => f.HasValidValues),
+            _ => true
+        };
+
     public static BedrockCubeUv CreateBoxUv(double u, double v) => new()
     {
         Mode = BedrockUvMode.BoxUv,

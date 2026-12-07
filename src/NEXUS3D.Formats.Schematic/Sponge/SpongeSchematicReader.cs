@@ -47,12 +47,12 @@ public sealed class SpongeSchematicReader
             {
                 throw new SchematicException(
                     SchematicErrorCodes.UnsupportedVersion,
-                    $"Sponge Schematic Version {version} is not supported (only Version 2 and Version 3 are supported).");
+                    $"Sponge Schematic Version {version} is not supported (only Version 1, Version 2, and Version 3 are supported).");
             }
 
             throw new SchematicException(
                 SchematicErrorCodes.UnrecognizedSchematic,
-                "The provided NBT document is not a valid Sponge v2 or v3 schematic.");
+                "The provided NBT document is not a valid Sponge v1, v2, or v3 schematic.");
         }
 
         return format switch

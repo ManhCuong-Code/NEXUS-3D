@@ -20,8 +20,26 @@ public sealed class BedrockBone
     /// <summary>Bone rest/initial Euler rotation in degrees <c>[x, y, z]</c>.</summary>
     public Vector3D Rotation { get; set; } = Vector3D.Zero;
 
+    /// <summary>Indicates whether <c>"rotation"</c> was explicitly present in the source JSON.</summary>
+    public bool HasExplicitRotation { get; set; }
+
     /// <summary>Optional legacy bind pose rotation in degrees <c>[x, y, z]</c> (<c>bind_pose_rotation</c>).</summary>
     public Vector3D? BindPoseRotation { get; set; }
+
+    /// <summary>
+    /// Effective Euler rotation in degrees: explicit <see cref="Rotation"/> when present or non-zero,
+    /// falling back to legacy <see cref="BindPoseRotation"/> (<c>1.8.0</c>) when absent.
+    /// </summary>
+    public Vector3D EffectiveRotation =>
+        HasExplicitRotation
+            ? Rotation
+            : (Rotation != Vector3D.Zero ? Rotation : BindPoseRotation ?? Vector3D.Zero);
+
+    /// <summary>Number of malformed non-object cube entries skipped during parsing of this bone's <c>cubes</c> array.</summary>
+    public int MalformedCubeEntryCount { get; set; }
+
+    /// <summary>Source array indices of malformed non-object cube entries skipped during parsing.</summary>
+    public List<int> MalformedCubeIndices { get; } = [];
 
     /// <summary>Whether cubes attached to this bone mirror UVs by default.</summary>
     public bool? Mirror { get; set; }
@@ -66,7 +84,9 @@ public sealed class BedrockBone
             Parent = Parent,
             Pivot = Pivot,
             Rotation = Rotation,
+            HasExplicitRotation = HasExplicitRotation,
             BindPoseRotation = BindPoseRotation,
+            MalformedCubeEntryCount = MalformedCubeEntryCount,
             Mirror = Mirror,
             Inflate = Inflate,
             Debug = Debug,
@@ -84,6 +104,8 @@ public sealed class BedrockBone
         {
             clone.Locators[k] = loc.DeepClone();
         }
+
+        clone.MalformedCubeIndices.AddRange(MalformedCubeIndices);
 
         return clone;
     }

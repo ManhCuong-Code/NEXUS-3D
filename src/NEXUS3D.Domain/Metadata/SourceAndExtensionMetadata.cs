@@ -75,7 +75,7 @@ public sealed class FormatMetadata : IDeepCloneable<FormatMetadata>
 
 /// <summary>
 /// Namespaced extension bag allowing external formats and plugins to attach custom JSON properties.
-/// Examples: "minecraft:sponge_schematic", "minecraft:bedrock_geometry", "wavefront:obj", "custom:studio".
+/// Examples: "minecraft:sponge_schematic", "minecraft:bedrock_geometry", "custom:studio".
 /// </summary>
 public sealed class ExtensionData : IDeepCloneable<ExtensionData>
 {

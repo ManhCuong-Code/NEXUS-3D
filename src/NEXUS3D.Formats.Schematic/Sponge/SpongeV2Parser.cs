@@ -1,3 +1,4 @@
+using NEXUS3D.Domain.Metadata;
 using NEXUS3D.Formats.Schematic.BlockEntities;
 using NEXUS3D.Formats.Schematic.Common;
 using NEXUS3D.Formats.Schematic.Nbt.IO;
@@ -40,34 +41,50 @@ public sealed class SpongeV2Parser : ISpongeV2Parser
 
         var effectiveOptions = options ?? SchematicReadOptions.Default;
         NbtCompoundTag root = SpongeSchematicDetector.ResolveCandidateCompound(document.RootTag);
+        var warnings = new List<WarningRecord>();
 
-        // 1. Check Version = 2
+        // 1. Check Version = 1 or 2
         if (!root.TryGetInt("Version", out int version))
         {
             throw new SchematicException(
                 SchematicErrorCodes.MissingRequiredData,
-                "Sponge v2 schematic is missing required 'Version' TAG_Int.");
+                "Sponge v1/v2 schematic is missing required 'Version' TAG_Int.");
         }
 
-        if (version != 2)
+        if (version is not (1 or 2))
         {
             throw new SchematicException(
                 SchematicErrorCodes.UnsupportedVersion,
-                $"Expected Sponge Schematic Version 2, but found Version {version}.");
+                $"Expected Sponge Schematic Version 1 or 2, but found Version {version}.");
         }
 
-        // 2. Read DataVersion
+        // 2. Read DataVersion (Sponge v1 spec omits DataVersion; some v2 exporters omit it)
         if (!root.TryGetInt("DataVersion", out int dataVersion) || dataVersion <= 0)
         {
-            throw new SchematicException(
-                SchematicErrorCodes.MissingRequiredData,
-                "Sponge v2 schematic is missing valid 'DataVersion' TAG_Int.");
+            if (version == 1)
+            {
+                dataVersion = 1343;
+            }
+            else
+            {
+                dataVersion = 3465;
+                warnings.Add(new WarningRecord
+                {
+                    Code = SchematicErrorCodes.MissingRequiredData,
+                    Message = "Sponge v2 schematic is missing valid 'DataVersion' TAG_Int; defaulted to 3465.",
+                    SourceComponent = "SpongeV2Parser"
+                });
+            }
         }
 
         // 3 & 4. Read and validate Width, Height, Length
         SchematicDimensions dimensions = SpongeFormatValidator.ReadAndValidateDimensions(root, effectiveOptions);
 
-        // 5. Read Offset
+        // 5. Read Metadata (checked before Offset fallback for Sponge v1 WorldEditOffset)
+        root.TryGetCompound("Metadata", out var metaComp);
+        SchematicMetadata metadata = _metadataParser.Parse(metaComp);
+
+        // 6. Read Offset (or fall back to Metadata.WEOffsetX/Y/Z when Offset tag is absent)
         SchematicOffset offset = SchematicOffset.Zero;
         if (root.Contains("Offset"))
         {
@@ -77,17 +94,17 @@ public sealed class SpongeV2Parser : ISpongeV2Parser
             }
             offset = SchematicOffset.FromIntArray(offsetArr);
         }
-
-        // 6. Read Metadata
-        root.TryGetCompound("Metadata", out var metaComp);
-        SchematicMetadata metadata = _metadataParser.Parse(metaComp);
+        else if (metadata.WorldEditOffset.HasValue)
+        {
+            offset = metadata.WorldEditOffset.Value;
+        }
 
         // 7 & 8. Read Palette and verify PaletteMax
         if (!root.TryGetCompound("Palette", out var paletteComp) || paletteComp is null)
         {
             throw new SchematicException(
                 SchematicErrorCodes.MissingRequiredData,
-                "Sponge v2 schematic is missing required 'Palette' TAG_Compound.");
+                "Sponge v1/v2 schematic is missing required 'Palette' TAG_Compound.");
         }
 
         SchematicPalette palette = _paletteDecoder.DecodePaletteCompound(paletteComp);
@@ -96,9 +113,12 @@ public sealed class SpongeV2Parser : ISpongeV2Parser
         {
             if (paletteMax <= 0 || palette.MaxIndex >= paletteMax)
             {
-                throw new SchematicException(
-                    SchematicErrorCodes.InvalidPalette,
-                    $"Sponge v2 PaletteMax ({paletteMax}) is invalid or smaller than max palette index ({palette.MaxIndex}).");
+                warnings.Add(new WarningRecord
+                {
+                    Code = "SCH_WARN_PALETTE_MAX_MISMATCH",
+                    Message = $"Sponge v{version} PaletteMax ({paletteMax}) is invalid or does not exceed max palette index ({palette.MaxIndex}); continuing using decoded Palette.",
+                    SourceComponent = "SpongeV2Parser"
+                });
             }
         }
 
@@ -107,12 +127,12 @@ public sealed class SpongeV2Parser : ISpongeV2Parser
         {
             throw new SchematicException(
                 SchematicErrorCodes.MissingRequiredData,
-                "Sponge v2 schematic is missing required 'BlockData' TAG_Byte_Array.");
+                "Sponge v1/v2 schematic is missing required 'BlockData' TAG_Byte_Array.");
         }
 
         int[] blockIndices = _blockDataDecoder.Decode(blockDataBytes, dimensions, palette);
 
-        // 10. Read BlockEntities (or legacy alias TileEntities in Sponge v2)
+        // 10. Read BlockEntities (or legacy alias TileEntities in Sponge v1/v2)
         NbtListTag? blockEntitiesTag = null;
         if (!root.TryGetList("BlockEntities", out blockEntitiesTag))
         {
@@ -127,7 +147,7 @@ public sealed class SpongeV2Parser : ISpongeV2Parser
         var schemDoc = new SchematicDocument
         {
             Format = SchematicFormatId.SpongeV2,
-            FormatVersion = 2,
+            FormatVersion = version,
             DataVersion = dataVersion,
             Dimensions = dimensions,
             Offset = offset,
@@ -135,7 +155,8 @@ public sealed class SpongeV2Parser : ISpongeV2Parser
             Palette = palette,
             BlockIndices = blockIndices,
             BlockEntities = blockEntities,
-            PreservedEntitiesTag = entitiesTag?.DeepClone() as NbtListTag
+            PreservedEntitiesTag = entitiesTag?.DeepClone() as NbtListTag,
+            Warnings = warnings
         };
 
         if (effectiveOptions.PreserveUnknownData)

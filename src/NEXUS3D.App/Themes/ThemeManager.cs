@@ -16,7 +16,9 @@ public static class ThemeManager
     public static void SetTheme(bool isDark)
     {
         _isDarkTheme = isDark;
-        string themeUri = isDark ? "Themes/DarkTheme.xaml" : "Themes/LightTheme.xaml";
+        string themeUri = isDark
+            ? "pack://application:,,,/NEXUS3D.App;component/Themes/DarkTheme.xaml"
+            : "pack://application:,,,/NEXUS3D.App;component/Themes/LightTheme.xaml";
 
         var app = System.Windows.Application.Current;
         if (app is null) return;

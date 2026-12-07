@@ -4,7 +4,7 @@
 
 **Voxelization Engine (Giai đoạn 08)** là hệ thống chuyển đổi mô hình 3D liên tục (Continuous Polygon Mesh) thành dạng thể tích rời rạc (Discrete Volumetric Voxel Model) tích hợp trực tiếp vào **Universal Scene Model (USM)** của NEXUS 3D.
 
-Hệ thống cho phép nhập mô hình đa giác (Wavefront OBJ, MTL, Meshes) và chuyển đổi thành:
+Hệ thống cho phép nhập mô hình đa giác (MeshData) và chuyển đổi thành:
 1. `VoxelGrid` – Cấu trúc lưới voxel trung gian USM với bảng palette và không gian tọa độ 3D.
 2. `VoxelCuboid` – Danh sách các khối hộp thể tích (Axis-Aligned Bounding Box) được tối ưu hóa bằng thuật toán Gom cụm Tham lam 3D (Greedy 3D Cuboid Merging).
 

@@ -79,7 +79,7 @@ public sealed class BedrockGeometryFormatParser : IBedrockGeometryReader
         long fileSize = new FileInfo(fullPath).Length;
         var effectiveOptions = (options ?? BedrockMappingOptions.Default) with
         {
-            SourceFileName = Path.GetFileName(fullPath),
+            SourceFileName = fullPath,
             SourceFileSizeBytes = fileSize
         };
 

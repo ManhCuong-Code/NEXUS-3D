@@ -15,8 +15,6 @@ x86/
 bld/
 [Bb]in/
 [Oo]bj/
-!tests/Fixtures/Obj/
-!tests/Fixtures/Obj/**
 [Ll]og/
 [Ll]ogs/
 publish/

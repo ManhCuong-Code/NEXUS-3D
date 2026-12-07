@@ -23,6 +23,7 @@ public partial class Viewport3DControl : UserControl
 {
 
     private readonly HelixSceneRenderer _sceneRenderer = new();
+    internal HelixSceneRenderer SceneRenderer => _sceneRenderer;
     private readonly TransformGizmoVisual3D _gizmoVisual = new();
     private readonly BoundingBoxWireFrameVisual3D _selectedCubeHighlightVisual = new() { Color = Colors.Gold, Thickness = 2.0 };
     private readonly BoundingBoxWireFrameVisual3D _selectedBlockHighlightVisual = new() { Color = Colors.LimeGreen, Thickness = 2.5 };
@@ -53,7 +54,7 @@ public partial class Viewport3DControl : UserControl
             nameof(RawUsmScene),
             typeof(Scene3D),
             typeof(Viewport3DControl),
-            new PropertyMetadata(null));
+            new PropertyMetadata(null, OnRawUsmSceneChanged));
 
     public static readonly DependencyProperty SettingsProperty =
         DependencyProperty.Register(
@@ -102,7 +103,10 @@ public partial class Viewport3DControl : UserControl
             nameof(HighlightedBlockCoord),
             typeof(VoxelPosition?),
             typeof(Viewport3DControl),
-            new PropertyMetadata(null, (d, e) => ((Viewport3DControl)d).OnHighlightedBlockCoordChanged((VoxelPosition?)e.NewValue)));
+            new FrameworkPropertyMetadata(
+                null,
+                FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
+                (d, e) => ((Viewport3DControl)d).OnHighlightedBlockCoordChanged((VoxelPosition?)e.NewValue)));
 
     public static readonly DependencyProperty TransformServiceProperty =
         DependencyProperty.Register(
@@ -239,6 +243,15 @@ public partial class Viewport3DControl : UserControl
         }
     }
 
+    private static void OnRawUsmSceneChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is Viewport3DControl control && control.Scene is not null)
+        {
+            control.RebuildSceneVisuals();
+            control.UpdateGizmoDisplay();
+        }
+    }
+
     private static void OnSettingsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is Viewport3DControl control)
@@ -307,6 +320,7 @@ public partial class Viewport3DControl : UserControl
 
         if (Scene is null || (Scene.RootNodes.Count == 0 && Scene.Skeletons.Count == 0))
         {
+            ClearPaletteHighlight();
             _sceneRenderer.ClearCache();
             EmptyStateOverlay.Visibility = Visibility.Visible;
             UpdateTelemetry(null);
@@ -317,7 +331,14 @@ public partial class Viewport3DControl : UserControl
         EmptyStateOverlay.Visibility = Visibility.Collapsed;
         UpdateTelemetry(null);
 
-        _currentSceneVisual = _sceneRenderer.BuildSceneVisual(Scene, Settings, out _currentLinesVisual, out _currentBoundsVisual);
+        bool showGrassGround = ShouldShowGrassGround(RawUsmScene);
+
+        _currentSceneVisual = _sceneRenderer.BuildSceneVisual(
+            Scene,
+            Settings,
+            out _currentLinesVisual,
+            out _currentBoundsVisual,
+            showGrassGround);
         HelixViewport.Children.Add(_currentSceneVisual);
 
         if (_currentLinesVisual.Points?.Count > 0)
@@ -334,6 +355,11 @@ public partial class Viewport3DControl : UserControl
         FocusScene();
         UpdateGizmoDisplay();
         UpdateCubeHighlightFromSelectedNode();
+        UpdateBlockHighlight();
+        if (HighlightedBlockCoord.HasValue)
+        {
+            OnHighlightedBlockCoordChanged(HighlightedBlockCoord);
+        }
     }
 
     public void ApplySettings()
@@ -404,7 +430,10 @@ public partial class Viewport3DControl : UserControl
         if (_selectedBlockCoord.HasValue)
         {
             var p = _selectedBlockCoord.Value;
-            FocusBounds(new Point3D(p.X, p.Y, p.Z), new Point3D(p.X + 1, p.Y + 1, p.Z + 1));
+            var blockBounds = ResolveVoxelWorldBounds(RawUsmScene, new VoxelPosition(p.X, p.Y, p.Z));
+            FocusBounds(
+                new Point3D(blockBounds.X, blockBounds.Y, blockBounds.Z),
+                new Point3D(blockBounds.X + blockBounds.SizeX, blockBounds.Y + blockBounds.SizeY, blockBounds.Z + blockBounds.SizeZ));
             return;
         }
 
@@ -761,18 +790,7 @@ public partial class Viewport3DControl : UserControl
             // Real-time visual synchronization
             if (_draggedNode is not null)
             {
-                var world = _draggedNode.GetWorldMatrix();
-                var m4x4 = new System.Numerics.Matrix4x4(
-                    (float)world.M11, (float)world.M12, (float)world.M13, (float)world.M14,
-                    (float)world.M21, (float)world.M22, (float)world.M23, (float)world.M24,
-                    (float)world.M31, (float)world.M32, (float)world.M33, (float)world.M34,
-                    (float)world.M41, (float)world.M42, (float)world.M43, (float)world.M44);
-
-                if (_sceneRenderer.NodeVisualGroups.TryGetValue(_draggedNode.Name, out var group) ||
-                    _sceneRenderer.NodeVisualGroups.TryGetValue(_draggedNode.Id.ToString(), out group))
-                {
-                    group.Transform = HelixSceneRenderer.ToMatrixTransform3D(m4x4);
-                }
+                UpdateNodeVisualTransformRecursive(_draggedNode);
             }
 
             UpdateGizmoDisplay();
@@ -876,9 +894,10 @@ public partial class Viewport3DControl : UserControl
         {
             var foundNode = _sceneRenderer.GetNodeForModel(hitModel) ?? FindNodeMatchingModel(Scene.RootNodes, hitModel);
 
-            // 1. Schematic / VoxelGrid Hit Test
-            bool isVoxelHit = (foundNode != null && foundNode.VoxelChunks.Count > 0) ||
-                              (RawUsmScene != null && RawUsmScene.Graph.Nodes.Any(n => n.Object?.VoxelGrids.Count > 0));
+            // 1. Schematic / VoxelGrid Hit Test (require foundNode != null so grass floor quad never triggers voxel picking)
+            bool isVoxelHit = foundNode != null &&
+                              (foundNode.VoxelChunks.Count > 0 ||
+                               (RawUsmScene != null && RawUsmScene.Graph.Nodes.Any(n => n.Object?.VoxelGrids.Count > 0)));
 
             if (isVoxelHit)
             {
@@ -893,6 +912,8 @@ public partial class Viewport3DControl : UserControl
                 int blockZ = (int)Math.Floor(insideWorld.Z);
                 string? blockIdentifier = null;
                 string? blockStateStr = null;
+                var pickedVoxelSize = VoxelSize.UnitCube;
+                var pickedWorldMatrix = Matrix4x4D.Identity;
 
                 if (RawUsmScene is not null)
                 {
@@ -906,7 +927,14 @@ public partial class Viewport3DControl : UserControl
 
                         foreach (var grid in n.Object.VoxelGrids)
                         {
-                            var gridLocal = localPt - new NEXUS3D.Domain.Mathematics.Vector3D(grid.Origin.X, grid.Origin.Y, grid.Origin.Z);
+                            double sx = Math.Abs(grid.VoxelSize.X) > 1e-9 ? grid.VoxelSize.X : 1.0;
+                            double sy = Math.Abs(grid.VoxelSize.Y) > 1e-9 ? grid.VoxelSize.Y : 1.0;
+                            double sz = Math.Abs(grid.VoxelSize.Z) > 1e-9 ? grid.VoxelSize.Z : 1.0;
+
+                            var gridLocal = new NEXUS3D.Domain.Mathematics.Vector3D(
+                                localPt.X / sx - grid.Origin.X,
+                                localPt.Y / sy - grid.Origin.Y,
+                                localPt.Z / sz - grid.Origin.Z);
                             var vx = (int)Math.Floor(gridLocal.X);
                             var vy = (int)Math.Floor(gridLocal.Y);
                             var vz = (int)Math.Floor(gridLocal.Z);
@@ -917,8 +945,14 @@ public partial class Viewport3DControl : UserControl
                                 blockX = vx + grid.Origin.X;
                                 blockY = vy + grid.Origin.Y;
                                 blockZ = vz + grid.Origin.Z;
-                                blockIdentifier = vox.State?.GetFullIdentifier() ?? "minecraft:stone";
-                                blockStateStr = vox.State?.ToString() ?? blockIdentifier;
+                                blockIdentifier = vox.State?.GetFullIdentifier() ??
+                                    (grid.Palette.TryGet(vox.PaletteIndex, out var pe) ? pe?.State.GetFullIdentifier() : null) ??
+                                    "minecraft:stone";
+                                blockStateStr = vox.State?.GetCanonicalStateKey() ??
+                                    (grid.Palette.TryGet(vox.PaletteIndex, out var pe2) ? pe2?.State.GetCanonicalStateKey() : null) ??
+                                    blockIdentifier;
+                                pickedVoxelSize = grid.VoxelSize;
+                                pickedWorldMatrix = world;
                                 break;
                             }
 
@@ -941,8 +975,14 @@ public partial class Viewport3DControl : UserControl
                                                 blockX = candPos.X + grid.Origin.X;
                                                 blockY = candPos.Y + grid.Origin.Y;
                                                 blockZ = candPos.Z + grid.Origin.Z;
-                                                blockIdentifier = candVox.State?.GetFullIdentifier() ?? "minecraft:stone";
-                                                blockStateStr = candVox.State?.ToString() ?? blockIdentifier;
+                                                blockIdentifier = candVox.State?.GetFullIdentifier() ??
+                                                    (grid.Palette.TryGet(candVox.PaletteIndex, out var pe) ? pe?.State.GetFullIdentifier() : null) ??
+                                                    "minecraft:stone";
+                                                blockStateStr = candVox.State?.GetCanonicalStateKey() ??
+                                                    (grid.Palette.TryGet(candVox.PaletteIndex, out var pe2) ? pe2?.State.GetCanonicalStateKey() : null) ??
+                                                    blockIdentifier;
+                                                pickedVoxelSize = grid.VoxelSize;
+                                                pickedWorldMatrix = world;
                                             }
                                         }
                                     }
@@ -954,11 +994,12 @@ public partial class Viewport3DControl : UserControl
                     }
                 }
 
+                var pickedCoord = new VoxelPosition(blockX, blockY, blockZ);
                 _selectedBlockCoord = (blockX, blockY, blockZ);
-                HighlightedBlockCoord = new VoxelPosition(blockX, blockY, blockZ);
+                SetCurrentValue(HighlightedBlockCoordProperty, pickedCoord);
 
-                // Highlight individual 1x1x1 block with distinct wireframe
-                _selectedBlockHighlightVisual.BoundingBox = new Rect3D(blockX, blockY, blockZ, 1.0, 1.0, 1.0);
+                // Highlight individual block in world coordinates
+                _selectedBlockHighlightVisual.BoundingBox = ComputeWorldBlockBounds(pickedCoord, pickedVoxelSize, pickedWorldMatrix);
                 if (!HelixViewport.Children.Contains(_selectedBlockHighlightVisual))
                 {
                     HelixViewport.Children.Add(_selectedBlockHighlightVisual);
@@ -1008,7 +1049,7 @@ public partial class Viewport3DControl : UserControl
         {
             SelectedNodeId = null;
             _selectedBlockCoord = null;
-            HighlightedBlockCoord = null;
+            SetCurrentValue(HighlightedBlockCoordProperty, null);
             SelectionService?.ClearSelection();
             ClearCubeHighlight();
             ClearBlockHighlight();
@@ -1118,7 +1159,7 @@ public partial class Viewport3DControl : UserControl
         _selectedBlockCoord = coord.HasValue ? (coord.Value.X, coord.Value.Y, coord.Value.Z) : null;
         if (coord.HasValue)
         {
-            _selectedBlockHighlightVisual.BoundingBox = new Rect3D(coord.Value.X, coord.Value.Y, coord.Value.Z, 1.0, 1.0, 1.0);
+            _selectedBlockHighlightVisual.BoundingBox = ResolveVoxelWorldBounds(RawUsmScene, coord.Value);
             if (!HelixViewport.Children.Contains(_selectedBlockHighlightVisual))
             {
                 HelixViewport.Children.Add(_selectedBlockHighlightVisual);
@@ -1189,54 +1230,186 @@ public partial class Viewport3DControl : UserControl
 
     private void UpdateBlockHighlight()
     {
-        if (string.IsNullOrEmpty(HighlightedBlockId) || RawUsmScene is null)
+        var bounds = (Scene is not null && (Scene.RootNodes.Count > 0 || Scene.Skeletons.Count > 0))
+            ? ComputePaletteHighlightBounds(RawUsmScene, HighlightedBlockId)
+            : null;
+        if (bounds.HasValue)
         {
-            if (HelixViewport.Children.Contains(_paletteHighlightVisual))
-            {
-                HelixViewport.Children.Remove(_paletteHighlightVisual);
-            }
-            return;
-        }
-
-        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
-        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
-        bool found = false;
-
-        foreach (var node in RawUsmScene.Graph.Nodes)
-        {
-            if (node.Object is not { } obj) continue;
-            foreach (var grid in obj.VoxelGrids)
-            {
-                foreach (var voxel in grid.Voxels)
-                {
-                    string id = voxel.State?.GetFullIdentifier() ?? "minecraft:stone";
-                    if (string.Equals(id, HighlightedBlockId, StringComparison.OrdinalIgnoreCase) ||
-                        id.Contains(HighlightedBlockId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        var p = voxel.Position + grid.Origin;
-                        minX = Math.Min(minX, p.X);
-                        minY = Math.Min(minY, p.Y);
-                        minZ = Math.Min(minZ, p.Z);
-                        maxX = Math.Max(maxX, p.X + 1);
-                        maxY = Math.Max(maxY, p.Y + 1);
-                        maxZ = Math.Max(maxZ, p.Z + 1);
-                        found = true;
-                    }
-                }
-            }
-        }
-
-        if (found)
-        {
-            _paletteHighlightVisual.BoundingBox = new Rect3D(minX, minY, minZ, Math.Max(1, maxX - minX), Math.Max(1, maxY - minY), Math.Max(1, maxZ - minZ));
+            _paletteHighlightVisual.BoundingBox = bounds.Value;
             if (!HelixViewport.Children.Contains(_paletteHighlightVisual))
             {
                 HelixViewport.Children.Add(_paletteHighlightVisual);
             }
         }
-        else if (HelixViewport.Children.Contains(_paletteHighlightVisual))
+        else
+        {
+            ClearPaletteHighlight();
+        }
+    }
+
+    private void ClearPaletteHighlight()
+    {
+        if (HelixViewport.Children.Contains(_paletteHighlightVisual))
         {
             HelixViewport.Children.Remove(_paletteHighlightVisual);
         }
+    }
+
+    public static bool ShouldShowGrassGround(Scene3D? rawUsmScene) =>
+        string.Equals(
+            rawUsmScene?.Metadata.Source?.OriginalExtension,
+            ".schem",
+            StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(
+            rawUsmScene?.Metadata.Source?.OriginalExtension,
+            ".schematic",
+            StringComparison.OrdinalIgnoreCase);
+
+    internal void UpdateNodeVisualTransformRecursive(SceneNode node)
+    {
+        var world = node.GetWorldMatrix();
+        var wpfTransform = ToWpfMatrixTransform(world);
+        string idKey = node.Id.ToString();
+
+        if (_sceneRenderer.NodeVisualGroups.TryGetValue(idKey, out var group) ||
+            (!string.IsNullOrEmpty(node.Name) && _sceneRenderer.NodeVisualGroups.TryGetValue(node.Name, out group)))
+        {
+            group.Transform = wpfTransform;
+        }
+
+        if (_sceneRenderer.NodeAuxiliaryVisuals.TryGetValue(idKey, out var auxList) ||
+            (string.IsNullOrEmpty(idKey) && !string.IsNullOrEmpty(node.Name) && _sceneRenderer.NodeAuxiliaryVisuals.TryGetValue(node.Name, out auxList)))
+        {
+            foreach (var aux in auxList)
+            {
+                aux.Transform = wpfTransform;
+            }
+        }
+
+        foreach (var child in node.Children)
+        {
+            UpdateNodeVisualTransformRecursive(child);
+        }
+    }
+
+    public static MatrixTransform3D ToWpfMatrixTransform(Matrix4x4D world)
+    {
+        var m4x4 = new System.Numerics.Matrix4x4(
+            (float)world.M11, (float)world.M21, (float)world.M31, (float)world.M41,
+            (float)world.M12, (float)world.M22, (float)world.M32, (float)world.M42,
+            (float)world.M13, (float)world.M23, (float)world.M33, (float)world.M43,
+            (float)world.M14, (float)world.M24, (float)world.M34, (float)world.M44);
+        return HelixSceneRenderer.ToMatrixTransform3D(m4x4);
+    }
+
+    public static Rect3D ComputeWorldBlockBounds(
+        VoxelPosition worldCoord,
+        VoxelSize voxelSize,
+        Matrix4x4D nodeWorldMatrix)
+    {
+        double sx = Math.Abs(voxelSize.X) > 1e-9 ? voxelSize.X : 1.0;
+        double sy = Math.Abs(voxelSize.Y) > 1e-9 ? voxelSize.Y : 1.0;
+        double sz = Math.Abs(voxelSize.Z) > 1e-9 ? voxelSize.Z : 1.0;
+
+        var minLocal = new NEXUS3D.Domain.Mathematics.Vector3D(
+            worldCoord.X * sx,
+            worldCoord.Y * sy,
+            worldCoord.Z * sz);
+        var maxLocal = new NEXUS3D.Domain.Mathematics.Vector3D(
+            (worldCoord.X + 1) * sx,
+            (worldCoord.Y + 1) * sy,
+            (worldCoord.Z + 1) * sz);
+
+        var worldBounds = new NEXUS3D.Domain.Mathematics.BoundingBox(minLocal, maxLocal).Transform(nodeWorldMatrix);
+        var size = worldBounds.Size;
+        return new Rect3D(
+            worldBounds.Min.X,
+            worldBounds.Min.Y,
+            worldBounds.Min.Z,
+            Math.Max(0.02, Math.Abs(size.X)),
+            Math.Max(0.02, Math.Abs(size.Y)),
+            Math.Max(0.02, Math.Abs(size.Z)));
+    }
+
+    public static Rect3D ResolveVoxelWorldBounds(Scene3D? rawUsmScene, VoxelPosition worldCoord)
+    {
+        if (rawUsmScene is not null)
+        {
+            SceneNode? fallbackNode = null;
+            VoxelGrid? fallbackGrid = null;
+
+            foreach (var node in rawUsmScene.Graph.Nodes)
+            {
+                if (node.Object is null || node.Object.VoxelGrids.Count == 0) continue;
+                foreach (var grid in node.Object.VoxelGrids)
+                {
+                    fallbackNode ??= node;
+                    fallbackGrid ??= grid;
+                    if (grid.TryGetVoxel(worldCoord - grid.Origin, out _))
+                    {
+                        return ComputeWorldBlockBounds(worldCoord, grid.VoxelSize, node.GetWorldMatrix());
+                    }
+                }
+            }
+
+            if (fallbackNode is not null && fallbackGrid is not null)
+            {
+                return ComputeWorldBlockBounds(worldCoord, fallbackGrid.VoxelSize, fallbackNode.GetWorldMatrix());
+            }
+        }
+
+        return ComputeWorldBlockBounds(worldCoord, VoxelSize.UnitCube, Matrix4x4D.Identity);
+    }
+
+    public static Rect3D? ComputePaletteHighlightBounds(Scene3D? rawUsmScene, string? highlightedBlockId)
+    {
+        if (string.IsNullOrEmpty(highlightedBlockId) || rawUsmScene is null)
+        {
+            return null;
+        }
+
+        var combined = NEXUS3D.Domain.Mathematics.BoundingBox.Empty;
+        foreach (var node in rawUsmScene.Graph.Nodes)
+        {
+            if (node.Object is not { } obj) continue;
+            var worldMatrix = node.GetWorldMatrix();
+
+            foreach (var grid in obj.VoxelGrids)
+            {
+                double sx = Math.Abs(grid.VoxelSize.X) > 1e-9 ? grid.VoxelSize.X : 1.0;
+                double sy = Math.Abs(grid.VoxelSize.Y) > 1e-9 ? grid.VoxelSize.Y : 1.0;
+                double sz = Math.Abs(grid.VoxelSize.Z) > 1e-9 ? grid.VoxelSize.Z : 1.0;
+
+                foreach (var voxel in grid.Voxels)
+                {
+                    string id = voxel.State?.GetFullIdentifier() ??
+                        (grid.Palette.TryGet(voxel.PaletteIndex, out var pe) ? pe?.State.GetFullIdentifier() : null) ??
+                        "minecraft:stone";
+
+                    if (string.Equals(id, highlightedBlockId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var p = voxel.Position + grid.Origin;
+                        var minLocal = new NEXUS3D.Domain.Mathematics.Vector3D(p.X * sx, p.Y * sy, p.Z * sz);
+                        var maxLocal = new NEXUS3D.Domain.Mathematics.Vector3D((p.X + 1) * sx, (p.Y + 1) * sy, (p.Z + 1) * sz);
+                        var worldBounds = new NEXUS3D.Domain.Mathematics.BoundingBox(minLocal, maxLocal).Transform(worldMatrix);
+                        combined = combined.Encapsulate(worldBounds);
+                    }
+                }
+            }
+        }
+
+        if (!combined.IsValid)
+        {
+            return null;
+        }
+
+        var size = combined.Size;
+        return new Rect3D(
+            combined.Min.X,
+            combined.Min.Y,
+            combined.Min.Z,
+            Math.Max(0.02, Math.Abs(size.X)),
+            Math.Max(0.02, Math.Abs(size.Y)),
+            Math.Max(0.02, Math.Abs(size.Z)));
     }
 }

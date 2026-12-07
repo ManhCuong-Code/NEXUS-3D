@@ -44,15 +44,12 @@ public sealed class VoxelJsonToSceneConverter : IVoxelJsonToSceneConverter
             {
                 var severity = diag.IsError ? ValidationSeverity.Error : ValidationSeverity.Warning;
                 issues.Add(new ValidationIssue(diag.Code, diag.Message, severity, diag.JsonPath));
-                if (!diag.IsError)
+                warnings.Add(new WarningRecord
                 {
-                    warnings.Add(new WarningRecord
-                    {
-                        Code = diag.Code,
-                        Message = diag.Message,
-                        SourceComponent = nameof(VoxelJsonToSceneConverter)
-                    });
-                }
+                    Code = diag.Code,
+                    Message = $"{diag.JsonPath} {diag.Message}".Trim(),
+                    SourceComponent = nameof(VoxelJsonToSceneConverter)
+                });
             }
         }
 

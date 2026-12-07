@@ -1,3 +1,4 @@
+using NEXUS3D.Formats.Schematic.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NEXUS3D.Conversion.Abstractions.Interfaces;
@@ -7,8 +8,6 @@ using NEXUS3D.Conversion.Engine.DependencyInjection;
 using NEXUS3D.Domain.Enums;
 using NEXUS3D.Domain.Repositories;
 using NEXUS3D.Formats.Abstractions;
-using NEXUS3D.Formats.Obj;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Infrastructure.Formats;
 using NEXUS3D.Infrastructure.Persistence;
 using NEXUS3D.Infrastructure.Persistence.Repositories;
@@ -63,7 +62,6 @@ public sealed class PluginBatchAndCliIntegrationTests : IDisposable
     public void FormatsCommandHandler_Executes_ReturnsSuccess()
     {
         var formatRegistry = new FormatRegistry();
-        formatRegistry.RegisterDescriptor(new ObjFormatDescriptor());
         formatRegistry.RegisterDescriptor(new RawVoxFormatDescriptor());
 
         var handler = new FormatsCommandHandler(formatRegistry);
@@ -78,6 +76,7 @@ public sealed class PluginBatchAndCliIntegrationTests : IDisposable
         // 1. Setup DI container for Batch Processing with registered RawVox services
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddDebug());
+        services.AddSchematicFormatServices();
 
         string dbPath = Path.Combine(_tempDirectory, "batch_test.db");
         services.AddSingleton(new DatabaseConfiguration(dbPath));
@@ -86,11 +85,9 @@ public sealed class PluginBatchAndCliIntegrationTests : IDisposable
         services.AddSingleton<IBatchJobRepository, SqliteBatchJobRepository>();
 
         var formatRegistry = new FormatRegistry();
-        formatRegistry.RegisterDescriptor(new ObjFormatDescriptor());
         formatRegistry.RegisterDescriptor(new RawVoxFormatDescriptor());
         services.AddSingleton<IFormatRegistry>(formatRegistry);
 
-        services.AddObjFormatServices();
         services.AddSingleton<IFormatParser, RawVoxParser>();
         services.AddSingleton<IFormatExporter, RawVoxExporter>();
 
@@ -137,7 +134,7 @@ public sealed class PluginBatchAndCliIntegrationTests : IDisposable
             InputFiles: [],
             InputDirectory: inputDir,
             OutputDirectory: outputDir,
-            TargetFormat: ModelFormatType.Obj,
+            TargetFormat: ModelFormatType.Schematic,
             Priority: BatchJobPriority.Normal,
             MaxConcurrency: 2,
             OverwriteExisting: true,
@@ -153,7 +150,7 @@ public sealed class PluginBatchAndCliIntegrationTests : IDisposable
         Assert.Equal(1, batchResult.SucceededFiles);
         Assert.Equal(0, batchResult.FailedFiles);
 
-        string expectedOutputFile = Path.Combine(outputDir, "sample.obj");
+        string expectedOutputFile = Path.Combine(outputDir, "sample.schem");
         Assert.True(File.Exists(expectedOutputFile));
     }
 }

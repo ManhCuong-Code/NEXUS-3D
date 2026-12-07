@@ -240,7 +240,7 @@ public static class CliArgumentParser
         }
         else if (result.TargetFormat == ModelFormatType.Unknown)
         {
-            result.ParseError = "The '--format' parameter is required for the 'batch' command (e.g. --format obj, --format schem).";
+            result.ParseError = "The '--format' parameter is required for the 'batch' command (e.g. --format schem).";
         }
     }
 
@@ -298,7 +298,6 @@ public static class CliArgumentParser
 
     public static ModelFormatType ParseFormatType(string raw) => raw.Trim().ToLowerInvariant() switch
     {
-        "obj" => ModelFormatType.Obj,
         "schem" or "schematic" => ModelFormatType.Schematic,
         "json" or "voxeljson" or "voxel.json" or "voxel" => ModelFormatType.VoxelJson,
         "bedrock" or "geo" or "geo.json" or "geometry" => ModelFormatType.BedrockGeometry,

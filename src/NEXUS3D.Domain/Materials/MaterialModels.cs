@@ -72,7 +72,7 @@ public sealed class TextureSlot : IDeepCloneable<TextureSlot>
 
 /// <summary>
 /// Format-independent surface material definition.
-/// Supports both classic diffuse/specular (MTL/Voxel) and physically based rendering (PBR) attributes.
+/// Supports both classic diffuse/specular and physically based rendering (PBR) attributes.
 /// </summary>
 public sealed class MaterialData : Entity, ISceneComponent, IDeepCloneable<MaterialData>
 {

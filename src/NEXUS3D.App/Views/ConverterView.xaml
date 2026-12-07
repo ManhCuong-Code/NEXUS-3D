@@ -95,7 +95,7 @@
                             <Border Style="{StaticResource Style.CardBorder}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <TextBlock Text="1. Source Model &amp; Output Path" Style="{StaticResource Text.SectionHeader}" />
-                                    <TextBlock Text="Select a 3D file (.schem, .obj, .json, .geo.json) to inspect and queue."
+                                    <TextBlock Text="Select a 3D file (.schem, .json, .geo.json) to inspect and queue."
                                                Style="{StaticResource Text.MutedCaption}"
                                                Margin="0,2,0,12" />
 
@@ -312,7 +312,7 @@
                                             AllowDrop="True"
                                             Drop="OnBatchFilesDrop"
                                             DragOver="OnBatchFilesDragOver">
-                                        <TextBlock Text="Drag &amp; Drop 3D model files or folders here&#x0a;(.obj, .schem, .schematic, .json, .geo.json)"
+                                        <TextBlock Text="Drag &amp; Drop 3D model files or folders here&#x0a;(.schem, .schematic, .json, .geo.json)"
                                                    TextAlignment="Center"
                                                    FontSize="11.5"
                                                    Foreground="{StaticResource Brush.TextMuted}" />

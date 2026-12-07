@@ -46,4 +46,8 @@
     <ProjectReference Include="..\NEXUS3D.Shared\NEXUS3D.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="NEXUS3D.Integration.Tests" />
+  </ItemGroup>
+
 </Project>

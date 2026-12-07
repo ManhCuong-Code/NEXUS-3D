@@ -92,16 +92,6 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
             var builtInProfiles = new[]
             {
                 new ConversionProfile(
-                    name: "Schematic to OBJ (Greedy Mesh)",
-                    description: "Optimized polygon mesh export from Minecraft Schematic voxel grids.",
-                    sourceFormat: ModelFormatType.Schematic,
-                    targetFormat: ModelFormatType.Obj,
-                    scaleFactor: 1.0,
-                    optimizeMesh: true,
-                    greedyMeshing: true,
-                    preserveMaterials: true,
-                    isBuiltIn: true),
-                new ConversionProfile(
                     name: "Voxel JSON to Bedrock Geometry",
                     description: "Converts Java block/item cuboid JSON to Bedrock .geo.json hierarchy.",
                     sourceFormat: ModelFormatType.VoxelJson,
@@ -112,21 +102,11 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
                     preserveMaterials: true,
                     isBuiltIn: true),
                 new ConversionProfile(
-                    name: "OBJ Mesh to Schematic Voxelizer",
-                    description: "Prepares polygon meshes for voxel grid quantization.",
-                    sourceFormat: ModelFormatType.Obj,
-                    targetFormat: ModelFormatType.Schematic,
-                    scaleFactor: 16.0,
-                    optimizeMesh: true,
-                    greedyMeshing: true,
-                    preserveMaterials: true,
-                    isBuiltIn: true),
-                new ConversionProfile(
-                    name: "Bedrock Geometry to OBJ Mesh",
-                    description: "Exports Bedrock bone/cube hierarchies to standard Wavefront OBJ.",
+                    name: "Bedrock Geometry to Schematic",
+                    description: "Fills Bedrock cubes with Minecraft blocks.",
                     sourceFormat: ModelFormatType.BedrockGeometry,
-                    targetFormat: ModelFormatType.Obj,
-                    scaleFactor: 0.0625,
+                    targetFormat: ModelFormatType.Schematic,
+                    scaleFactor: 1.0,
                     optimizeMesh: true,
                     greedyMeshing: false,
                     preserveMaterials: true,
@@ -145,10 +125,9 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
             string exportsFolder = Path.Combine(_pathsService.AppDataRootDirectory, "Exports");
             var config = new ExportConfiguration(
                 profileName: "Default Export",
-                targetFormat: ModelFormatType.Obj,
+                targetFormat: ModelFormatType.Schematic,
                 outputDirectory: exportsFolder,
                 overwriteExisting: false,
-                generateMtlFile: true,
                 compressOutput: false,
                 coordinateSystem: CoordinateAxisUp.YUp,
                 decimalPrecision: 4);
@@ -161,7 +140,7 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
         {
             await _settingRepository.SetValueAsync("UI.Theme", "Dark Industrial", "UI", "Active visual theme", cancellationToken).ConfigureAwait(false);
             await _settingRepository.SetValueAsync("Export.DefaultOutputDirectory", Path.Combine(_pathsService.AppDataRootDirectory, "Exports"), "Export", "Default output directory", cancellationToken).ConfigureAwait(false);
-            await _settingRepository.SetValueAsync("Export.DefaultTargetFormat", ModelFormatType.Obj.ToString(), "Export", "Default target format", cancellationToken).ConfigureAwait(false);
+            await _settingRepository.SetValueAsync("Export.DefaultTargetFormat", ModelFormatType.Schematic.ToString(), "Export", "Default target format", cancellationToken).ConfigureAwait(false);
             await _settingRepository.SetValueAsync("Geometry.DefaultAxisUp", CoordinateAxisUp.YUp.ToString(), "Geometry", "Default coordinate system up-axis", cancellationToken).ConfigureAwait(false);
             await _settingRepository.SetValueAsync("Engine.AutoOptimizeMesh", "True", "Engine", "Automatically optimize mesh", cancellationToken).ConfigureAwait(false);
             await _settingRepository.SetValueAsync("Logging.DetailedFileLog", "True", "Logging", "Enable detailed file logs", cancellationToken).ConfigureAwait(false);
@@ -180,15 +159,6 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
                     description: "Built-in format descriptor for .schem, .schematic, and .litematic files.",
                     assemblyPath: "NEXUS3D.Formats.Schematic.dll",
                     supportedFormats: "Schematic",
-                    isEnabled: true),
-                new PluginRegistration(
-                    pluginId: "nexus3d.formats.obj",
-                    name: "NEXUS Wavefront OBJ Adapter",
-                    version: "0.1.0",
-                    author: "NEXUS 3D Core Team",
-                    description: "Built-in format descriptor for Wavefront .obj and .mtl polygon meshes.",
-                    assemblyPath: "NEXUS3D.Formats.Obj.dll",
-                    supportedFormats: "Obj",
                     isEnabled: true),
                 new PluginRegistration(
                     pluginId: "nexus3d.formats.voxeljson",

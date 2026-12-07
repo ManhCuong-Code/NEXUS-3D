@@ -292,7 +292,10 @@ public sealed class PluginManager : IPluginManager
             // Unregister formats from central registry
             foreach (var descriptor in instance.RegisteredDescriptors)
             {
-                _formatRegistry.UnregisterDescriptor(descriptor.ShortCode);
+                string unregisterKey = !string.IsNullOrWhiteSpace(descriptor.PrimaryExtension)
+                    ? descriptor.PrimaryExtension
+                    : descriptor.ShortCode;
+                _formatRegistry.UnregisterDescriptor(unregisterKey);
             }
 
             instance.Status = PluginLifecycleStatus.Disabled;
@@ -560,7 +563,10 @@ public sealed class PluginManager : IPluginManager
             // Unregister descriptors from FormatRegistry
             foreach (var descriptor in instance.RegisteredDescriptors)
             {
-                _formatRegistry.UnregisterDescriptor(descriptor.ShortCode);
+                string unregisterKey = !string.IsNullOrWhiteSpace(descriptor.PrimaryExtension)
+                    ? descriptor.PrimaryExtension
+                    : descriptor.ShortCode;
+                _formatRegistry.UnregisterDescriptor(unregisterKey);
             }
 
             if (instance.Plugin is not null)

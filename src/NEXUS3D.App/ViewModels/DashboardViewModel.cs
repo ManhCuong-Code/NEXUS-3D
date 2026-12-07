@@ -25,6 +25,7 @@ public sealed partial class DashboardViewModel : BaseViewModel
     private readonly INotificationService _notificationService;
     private readonly IApplicationPathsService _pathsService;
     private readonly IFileManagerService _fileManagerService;
+    private readonly IFormatRegistry _formatRegistry;
     private readonly IServiceProvider _serviceProvider;
 
     [ObservableProperty]
@@ -61,6 +62,7 @@ public sealed partial class DashboardViewModel : BaseViewModel
         INotificationService notificationService,
         IApplicationPathsService pathsService,
         IFileManagerService fileManagerService,
+        IFormatRegistry formatRegistry,
         IServiceProvider serviceProvider)
     {
         _dashboardService = Guard.NotNull(dashboardService);
@@ -68,6 +70,7 @@ public sealed partial class DashboardViewModel : BaseViewModel
         _notificationService = Guard.NotNull(notificationService);
         _pathsService = Guard.NotNull(pathsService);
         _fileManagerService = Guard.NotNull(fileManagerService);
+        _formatRegistry = Guard.NotNull(formatRegistry);
         _serviceProvider = Guard.NotNull(serviceProvider);
 
         Title = "Home Dashboard";
@@ -139,7 +142,7 @@ public sealed partial class DashboardViewModel : BaseViewModel
         var dlg = new OpenFileDialog
         {
             Title = "Import 3D Model or Schematic",
-            Filter = "All Supported 3D Formats (*.obj;*.schem;*.schematic;*.geo.json;*.json;*.rawvox)|*.obj;*.schem;*.schematic;*.geo.json;*.json;*.rawvox|Wavefront OBJ (*.obj)|*.obj|Minecraft Schematics (*.schem;*.schematic)|*.schem;*.schematic|Bedrock Geometry (*.geo.json)|*.geo.json|Voxel JSON (*.json)|*.json|All Files (*.*)|*.*"
+            Filter = _formatRegistry.BuildFileDialogFilter(includeAllSupported: true)
         };
 
         if (dlg.ShowDialog() == true)
@@ -167,10 +170,16 @@ public sealed partial class DashboardViewModel : BaseViewModel
     [RelayCommand]
     public async Task OpenSchematicAsync()
     {
+        var schematicDesc = _formatRegistry.GetByFormatType(Domain.Enums.ModelFormatType.Schematic);
+        string[] exts = schematicDesc?.SupportedExtensions
+            .Where(e => !string.Equals(e, ".litematic", StringComparison.OrdinalIgnoreCase))
+            .ToArray() ?? [".schem", ".schematic"];
+        string allPattern = string.Join(";", exts.Select(e => $"*{e}"));
+
         var dlg = new OpenFileDialog
         {
             Title = "Open Minecraft Schematic",
-            Filter = "Minecraft Schematics (*.schem;*.schematic)|*.schem;*.schematic|Sponge v2/v3 (*.schem)|*.schem|Legacy MCEdit (*.schematic)|*.schematic"
+            Filter = $"Minecraft Schematics ({allPattern})|{allPattern}|Sponge v2/v3 (*.schem)|*.schem|Legacy MCEdit (*.schematic)|*.schematic|All Files (*.*)|*.*"
         };
 
         if (dlg.ShowDialog() == true)

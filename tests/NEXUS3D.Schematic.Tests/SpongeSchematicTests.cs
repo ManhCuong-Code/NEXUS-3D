@@ -2,10 +2,12 @@ using NEXUS3D.Domain.Voxels;
 using NEXUS3D.Formats.Schematic.BlockEntities;
 using NEXUS3D.Formats.Schematic.BlockStates;
 using NEXUS3D.Formats.Schematic.Common;
+using NEXUS3D.Formats.Schematic.Nbt.Compression;
 using NEXUS3D.Formats.Schematic.Nbt.IO;
 using NEXUS3D.Formats.Schematic.Nbt.Tags;
 using NEXUS3D.Formats.Schematic.Nbt.Utilities;
 using NEXUS3D.Formats.Schematic.Palette;
+using NEXUS3D.Formats.Schematic.Services;
 using NEXUS3D.Formats.Schematic.Sponge;
 
 namespace NEXUS3D.Schematic.Tests;
@@ -208,5 +210,123 @@ public sealed class SpongeSchematicTests
         var ex = await Assert.ThrowsAsync<SchematicException>(() =>
             new SpongeV2Parser().ParseAsync(new NbtDocument(root)));
         Assert.Equal(SchematicErrorCodes.InvalidPalette, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task SpongeV1_WithoutDataVersion_WithTileEntitiesAndMetadataOffset_ParsesSuccessfully()
+    {
+        var root = new NbtCompoundTag("Schematic");
+        root.PutInt("Version", 1);
+        root.PutShort("Width", 2);
+        root.PutShort("Height", 1);
+        root.PutShort("Length", 1);
+
+        var meta = new NbtCompoundTag("Metadata");
+        meta.PutString("Name", "SpongeV1Hut");
+        meta.PutInt("WEOffsetX", -12);
+        meta.PutInt("WEOffsetY", 64);
+        meta.PutInt("WEOffsetZ", 7);
+        root.SetTag(meta);
+
+        var palette = new NbtCompoundTag("Palette");
+        palette.PutInt("minecraft:air", 0);
+        palette.PutInt("minecraft:chest", 1);
+        root.SetTag(palette);
+        root.PutInt("PaletteMax", 2);
+        root.PutByteArray("BlockData", VarIntEncoder.EncodeArray([0, 1]));
+
+        var tileEntities = new NbtListTag("TileEntities", NbtTagType.Compound);
+        var chest = new NbtCompoundTag(string.Empty);
+        chest.PutString("Id", "minecraft:chest");
+        chest.PutIntArray("Pos", [1, 0, 0]);
+        chest.PutString("CustomName", "{\"text\":\"V1 Chest\"}");
+        tileEntities.Add(chest);
+        root.SetTag(tileEntities);
+
+        using var ms = new MemoryStream();
+        await new NbtWriter().WriteAsync(new NbtDocument(root), ms, new NbtWriteOptions { Compression = NbtCompressionType.GZip });
+        ms.Position = 0;
+
+        var parser = new SchematicFormatParser();
+        var doc = await parser.ReadDocumentAsync(ms);
+
+        Assert.Equal(SchematicFormatId.SpongeV2, doc.Format);
+        Assert.Equal(1, doc.FormatVersion);
+        Assert.Equal(1343, doc.DataVersion);
+        Assert.Equal(new SchematicOffset(-12, 64, 7), doc.Offset);
+        Assert.Equal(0, doc.GetPaletteIndexAt(0, 0, 0));
+        Assert.Equal(1, doc.GetPaletteIndexAt(1, 0, 0));
+        Assert.Single(doc.BlockEntities);
+        Assert.Equal("minecraft:chest", doc.BlockEntities[0].Id);
+        Assert.Equal(new VoxelPosition(1, 0, 0), doc.BlockEntities[0].Position);
+    }
+
+    [Fact]
+    public async Task SpongeV2_WithOffByOnePaletteMax_AndMissingDataVersion_ParsesWithWarnings()
+    {
+        var root = new NbtCompoundTag("Schematic");
+        root.PutInt("Version", 2);
+        root.PutShort("Width", 2);
+        root.PutShort("Height", 1);
+        root.PutShort("Length", 1);
+
+        var palette = new NbtCompoundTag("Palette");
+        palette.PutInt("minecraft:air", 0);
+        palette.PutInt("minecraft:stone", 1);
+        root.SetTag(palette);
+        root.PutInt("PaletteMax", 1); // Off-by-one (equals MaxIndex == 1)
+        root.PutByteArray("BlockData", VarIntEncoder.EncodeArray([0, 1]));
+
+        var parsed = await new SpongeV2Parser().ParseAsync(new NbtDocument(root));
+
+        Assert.Equal(2, parsed.FormatVersion);
+        Assert.Equal(3465, parsed.DataVersion);
+        Assert.Equal(1, parsed.GetPaletteIndexAt(1, 0, 0));
+        Assert.Contains(parsed.Warnings, w => w.Code == SchematicErrorCodes.MissingRequiredData);
+        Assert.Contains(parsed.Warnings, w => w.Code == "SCH_WARN_PALETTE_MAX_MISMATCH");
+    }
+
+    [Fact]
+    public async Task SpongeV3_WithoutDataVersion_ParsesWithWarning()
+    {
+        var root = new NbtCompoundTag(string.Empty);
+        var schematic = new NbtCompoundTag("Schematic");
+        schematic.PutInt("Version", 3);
+        schematic.PutShort("Width", 1);
+        schematic.PutShort("Height", 1);
+        schematic.PutShort("Length", 1);
+
+        var blocks = new NbtCompoundTag("Blocks");
+        var palette = new NbtCompoundTag("Palette");
+        palette.PutInt("minecraft:stone", 0);
+        blocks.SetTag(palette);
+        blocks.PutByteArray("Data", VarIntEncoder.EncodeArray([0]));
+        schematic.SetTag(blocks);
+        root.SetTag(schematic);
+
+        var parsed = await new SpongeV3Parser().ParseAsync(new NbtDocument(root));
+
+        Assert.Equal(SchematicFormatId.SpongeV3, parsed.Format);
+        Assert.Equal(3465, parsed.DataVersion);
+        Assert.Contains(parsed.Warnings, w => w.Code == SchematicErrorCodes.MissingRequiredData);
+    }
+
+    [Fact]
+    public async Task SpongeV4_UnsupportedVersion_ThrowsSch002()
+    {
+        var root = new NbtCompoundTag("Schematic");
+        root.PutInt("Version", 4);
+        root.PutShort("Width", 1);
+        root.PutShort("Height", 1);
+        root.PutShort("Length", 1);
+
+        using var ms = new MemoryStream();
+        await new NbtWriter().WriteAsync(new NbtDocument(root), ms, new NbtWriteOptions { Compression = NbtCompressionType.GZip });
+        ms.Position = 0;
+
+        var parser = new SchematicFormatParser();
+        var ex = await Assert.ThrowsAsync<SchematicException>(() => parser.ReadDocumentAsync(ms));
+
+        Assert.Equal(SchematicErrorCodes.UnsupportedVersion, ex.ErrorCode);
     }
 }

@@ -185,7 +185,7 @@ public sealed class VoxelJsonValidator
                     JsonPath: $"{itemPath}.layerId"));
             }
 
-            if (voxel.HasValidPosition)
+            if (document.Dialect != VoxelJsonDialect.MinecraftBlockModelCuboids && voxel.HasValidPosition)
             {
                 var key = (
                     (long)Math.Round(voxel.Position.X * 1_000_000.0),

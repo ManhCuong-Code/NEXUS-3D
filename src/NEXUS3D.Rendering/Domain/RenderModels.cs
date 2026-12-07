@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Numerics;
+using NEXUS3D.Domain.Meshes;
 using NEXUS3D.Rendering.Contracts;
 
 namespace NEXUS3D.Rendering.Domain;
@@ -46,7 +47,8 @@ public sealed record RenderSettings(
     bool EnableLighting = true,
     string BackgroundColorHex = "#1E1E24",
     float NormalScale = 0.5f,
-    float LightIntensity = 1.0f)
+    float LightIntensity = 1.0f,
+    string? BlockResourcePack = null)
 {
     public static RenderSettings Default => new();
 }
@@ -83,6 +85,7 @@ public sealed class RenderMesh
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Name { get; init; } = "Mesh";
+    public MeshTopology Topology { get; init; } = MeshTopology.Triangles;
     public Vector3[] Positions { get; init; } = [];
     public Vector3[] Normals { get; init; } = [];
     public Vector2[] UVs { get; init; } = [];
@@ -133,6 +136,7 @@ public sealed class RenderNode
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Name { get; init; } = "Node";
     public RenderNodeType NodeType { get; init; } = RenderNodeType.Mesh;
+    public bool IsVisible { get; init; } = true;
     public Matrix4x4 LocalTransform { get; init; } = Matrix4x4.Identity;
     public Matrix4x4 WorldTransform { get; set; } = Matrix4x4.Identity;
     public List<RenderMesh> Meshes { get; } = [];
@@ -152,6 +156,8 @@ public sealed class RenderScene
 {
     public string Name { get; init; } = "Untitled Scene";
     public List<RenderNode> RootNodes { get; } = [];
+    public bool HasBlockResourcePack { get; init; }
+    public HashSet<string> MissingBlockAssets { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, RenderMaterial> Materials { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<RenderBone> Skeletons { get; } = [];
     public Vector3 BoundsMin { get; set; }

@@ -15,13 +15,13 @@ public sealed class EngineAndViewportFoundationTests
         var status = pipeline.GetStatusSnapshot();
 
         Assert.True(status.IsReady);
-        Assert.Equal(4, status.SupportedPipelines.Count);
+        Assert.Equal(3, status.SupportedPipelines.Count);
 
         var validProfile = new ConversionProfile(
             "Test Profile",
             "Description",
             ModelFormatType.Schematic,
-            ModelFormatType.Obj,
+            ModelFormatType.Schematic,
             scaleFactor: 1.0);
 
         var validation = await pipeline.ValidateCompatibilityAsync(validProfile);

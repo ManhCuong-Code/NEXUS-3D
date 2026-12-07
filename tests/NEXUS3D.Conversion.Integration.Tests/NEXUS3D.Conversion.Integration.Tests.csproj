@@ -21,7 +21,6 @@
     <ProjectReference Include="..\..\src\NEXUS3D.Conversion.Domain\NEXUS3D.Conversion.Domain.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Conversion.Engine\NEXUS3D.Conversion.Engine.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Conversion.Batch\NEXUS3D.Conversion.Batch.csproj" />
-    <ProjectReference Include="..\..\src\NEXUS3D.Formats.Obj\NEXUS3D.Formats.Obj.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Formats.Schematic\NEXUS3D.Formats.Schematic.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Formats.VoxelJson\NEXUS3D.Formats.VoxelJson.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Formats.BedrockGeometry\NEXUS3D.Formats.BedrockGeometry.csproj" />

@@ -53,7 +53,7 @@ public sealed class CoordinateConversionTests
         scene.Skeletons.Add(skeleton);
 
         var sourceCoords = CoordinateSystem.DefaultUsm;
-        var targetCoords = CoordinateSystem.WavefrontObjDefault;
+        var targetCoords = CoordinateSystem.RightHandedYUp;
 
         _service.AdaptCoordinates(scene, sourceCoords, targetCoords, new CoordinateTransformOptions(Scale: 2.5));
 

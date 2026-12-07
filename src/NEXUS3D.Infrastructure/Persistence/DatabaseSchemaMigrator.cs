@@ -65,7 +65,6 @@ public sealed class DatabaseSchemaMigrator
                 TargetFormat INTEGER NOT NULL,
                 OutputDirectory TEXT NOT NULL,
                 OverwriteExisting INTEGER NOT NULL DEFAULT 0,
-                GenerateMtlFile INTEGER NOT NULL DEFAULT 1,
                 CompressOutput INTEGER NOT NULL DEFAULT 0,
                 CoordinateSystem INTEGER NOT NULL DEFAULT 0,
                 DecimalPrecision INTEGER NOT NULL DEFAULT 4,

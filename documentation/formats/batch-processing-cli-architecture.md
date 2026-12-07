@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary
 
-Phase 10 introduces the enterprise-grade **Batch Processing Engine** and standalone **Command Line Interface (`Nexus3D.CLI`)** for NEXUS-3D. Built on .NET 10 LTS and Clean Architecture principles, this system enables high-throughput, bounded-concurrency model conversions across all supported 3D and voxel formats (`.obj`, `.schem`, `.schematic`, `.voxel.json`, `.geo.json`) through the intermediate **Universal Scene Model (USM)**.
+Phase 10 introduces the enterprise-grade **Batch Processing Engine** and standalone **Command Line Interface (`Nexus3D.CLI`)** for NEXUS-3D. Built on .NET 10 LTS and Clean Architecture principles, this system enables high-throughput, bounded-concurrency model conversions across all supported 3D and voxel formats (`.schem`, `.schematic`, `.voxel.json`, `.geo.json`) through the intermediate **Universal Scene Model (USM)**.
 
 ```mermaid
 flowchart TD
@@ -77,7 +77,7 @@ nexus3d --version
 
 #### Single Model Conversion (`convert`)
 ```bash
-nexus3d convert -i model.obj -o model.schem --voxelize --overwrite --scale 1.5
+nexus3d convert -i model.geo.json -o model.schem --voxelize --overwrite --scale 1.5
 ```
 
 #### High-Throughput Batch Conversion (`batch`)
@@ -86,7 +86,7 @@ nexus3d convert -i model.obj -o model.schem --voxelize --overwrite --scale 1.5
 nexus3d batch -i ./models -o ./exports -f schem --parallel 8 --priority high --overwrite
 
 # Batch with extension filter and JSON execution report export
-nexus3d batch -i ./assets -o ./converted -f obj --extensions .schem,.json --json-report report.json
+nexus3d batch -i ./assets -o ./converted -f bedrock --extensions .schem,.json --json-report report.json
 ```
 
 #### Job Management (`jobs`)

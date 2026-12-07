@@ -37,6 +37,8 @@ public sealed class BedrockConversionReport
     public int PreservedExtensionCount { get; init; }
     public int ValidCubeCount { get; init; }
     public int ErrorCubeCount { get; init; }
+    public int SourceCubeCount => CubeCount;
+    public int InvalidCubeCount => ErrorCubeCount;
     public int MeshCount { get; init; }
     public int FaceCount { get; init; }
     public int VertexCount { get; init; }

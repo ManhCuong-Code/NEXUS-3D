@@ -12,9 +12,8 @@ public sealed class FormatRegistryAndDescriptorsTests
     {
         var formats = _registry.GetAllFormats();
 
-        Assert.Equal(4, formats.Count);
+        Assert.Equal(3, formats.Count);
         Assert.Contains(formats, f => f.FormatType == ModelFormatType.Schematic);
-        Assert.Contains(formats, f => f.FormatType == ModelFormatType.Obj);
         Assert.Contains(formats, f => f.FormatType == ModelFormatType.VoxelJson);
         Assert.Contains(formats, f => f.FormatType == ModelFormatType.BedrockGeometry);
     }
@@ -23,7 +22,6 @@ public sealed class FormatRegistryAndDescriptorsTests
     [InlineData("model.geo.json", ModelFormatType.BedrockGeometry)]
     [InlineData("block.json", ModelFormatType.VoxelJson)]
     [InlineData("item.voxel.json", ModelFormatType.VoxelJson)]
-    [InlineData("mesh.obj", ModelFormatType.Obj)]
     [InlineData("spawn.schem", ModelFormatType.Schematic)]
     [InlineData("arena.litematic", ModelFormatType.Schematic)]
     public void ResolveByFilePath_ShouldPrioritizeCompoundExtensionsCorrectly(
@@ -43,7 +41,7 @@ public sealed class FormatRegistryAndDescriptorsTests
 
         Assert.Contains("All Supported 3D Models|", filter);
         Assert.Contains("*.schem", filter);
-        Assert.Contains("*.obj", filter);
+        Assert.DoesNotContain("*.obj", filter);
         Assert.Contains("*.geo.json", filter);
         Assert.Contains("All Files (*.*)|*.*", filter);
     }

@@ -45,7 +45,7 @@ public sealed class SettingsService : ISettingsService
 
             string themeMode = map.GetValueOrDefault("UI.Theme") ?? "Dark Industrial";
 
-            ModelFormatType targetFormat = defaultExport?.TargetFormat ?? ModelFormatType.Obj;
+            ModelFormatType targetFormat = defaultExport?.TargetFormat ?? ModelFormatType.Schematic;
             if (map.TryGetValue("Export.DefaultTargetFormat", out string? fmtStr) &&
                 Enum.TryParse<ModelFormatType>(fmtStr, ignoreCase: true, out var parsedFormat) &&
                 parsedFormat != ModelFormatType.Unknown)
@@ -53,6 +53,7 @@ public sealed class SettingsService : ISettingsService
                 targetFormat = parsedFormat;
             }
 
+            if (!Enum.IsDefined(targetFormat)) targetFormat = ModelFormatType.Schematic;
             CoordinateAxisUp axisUp = defaultExport?.CoordinateSystem ?? CoordinateAxisUp.YUp;
             if (map.TryGetValue("Geometry.DefaultAxisUp", out string? axisStr) &&
                 Enum.TryParse<CoordinateAxisUp>(axisStr, ignoreCase: true, out var parsedAxis))
@@ -127,7 +128,6 @@ public sealed class SettingsService : ISettingsService
                 targetFormat: preferences.DefaultTargetFormat,
                 outputDirectory: preferences.DefaultOutputDirectory,
                 overwriteExisting: existingExport?.OverwriteExisting ?? false,
-                generateMtlFile: existingExport?.GenerateMtlFile ?? true,
                 compressOutput: existingExport?.CompressOutput ?? false,
                 coordinateSystem: preferences.DefaultAxisUp,
                 decimalPrecision: Math.Clamp(preferences.DecimalPrecision, 1, 10))
@@ -152,7 +152,7 @@ public sealed class SettingsService : ISettingsService
         var defaults = new ApplicationPreferencesDto(
             ThemeMode: "Dark Industrial",
             DefaultOutputDirectory: Path.Combine(_pathsService.AppDataRootDirectory, "Exports"),
-            DefaultTargetFormat: ModelFormatType.Obj,
+            DefaultTargetFormat: ModelFormatType.Schematic,
             DefaultAxisUp: CoordinateAxisUp.YUp,
             AutoOptimizeMesh: true,
             EnableDetailedFileLogging: true,

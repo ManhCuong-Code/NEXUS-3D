@@ -7,10 +7,11 @@
 param(
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
-    [string]$Version = "1.0.0"
+    [string]$Version = "1.1.0"
 )
 
 $ErrorActionPreference = "Stop"
+$Version = $Version.TrimStart("v")
 $rootDir = (Get-Item $PSScriptRoot).Parent.FullName
 $distDir = Join-Path $rootDir "dist"
 $publishWpfDir = Join-Path $distDir "publish\wpf"
@@ -113,7 +114,6 @@ QUICK START:
 INCLUDED:
 - Universal 3D Scene Model (USM) Conversion Pipeline
 - Sponge v2/v3 & Legacy Minecraft Schematic support (.schem, .schematic)
-- Wavefront OBJ / MTL Mesh Engine (.obj, .mtl)
 - Minecraft Bedrock Geometry & Voxel JSON Engine (.json, .geo.json)
 - Conservative 3D Voxelization Engine
 - Plugin SDK & Extension Hub (Bundled with RawVox 3D plugin)
@@ -159,6 +159,7 @@ if ($isccPath) {
     Write-Host "[7/7] Inno Setup compiler found at '$isccPath'. Compiling Windows Installer..." -ForegroundColor Green
     $issFile = Join-Path $rootDir "installer\nexus3d_setup.iss"
     & $isccPath $issFile
+    if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed ($LASTEXITCODE)." }
 } else {
     Write-Host "[7/7] ISCC.exe not found on build host. Installer script ready at 'installer/nexus3d_setup.iss'." -ForegroundColor Yellow
 }

@@ -80,9 +80,15 @@ public partial class ViewportWorkspaceView : UserControl
 
     private void OnViewportBlockPicked(object? sender, BlockPickEventArgs? e)
     {
-        if (DataContext is ViewportViewModel vm && e is not null)
+        if (DataContext is not ViewportViewModel vm) return;
+
+        if (e is not null)
         {
             vm.BlockWorkspace.SelectVoxel(new NEXUS3D.Domain.Voxels.VoxelPosition(e.X, e.Y, e.Z), e.BlockId, e.BlockState);
+        }
+        else
+        {
+            vm.BlockWorkspace.SelectIndividualBlock(null);
         }
     }
 
@@ -91,6 +97,27 @@ public partial class ViewportWorkspaceView : UserControl
         if (DataContext is ViewportViewModel vm)
         {
             vm.SelectNode(nodeId);
+        }
+    }
+
+    private bool _isUpdatingMeshHierarchySelection;
+
+    private void OnMeshHierarchySelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (_isUpdatingMeshHierarchySelection || DataContext is not ViewportViewModel vm) return;
+
+        if (e.NewValue is SceneHierarchyItemViewModel item &&
+            !ReferenceEquals(vm.Hierarchy.SelectedItem, item))
+        {
+            _isUpdatingMeshHierarchySelection = true;
+            try
+            {
+                vm.Hierarchy.SelectNode(item);
+            }
+            finally
+            {
+                _isUpdatingMeshHierarchySelection = false;
+            }
         }
     }
 

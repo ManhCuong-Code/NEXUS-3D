@@ -21,7 +21,6 @@
     <ProjectReference Include="..\..\src\NEXUS3D.PluginSystem\NEXUS3D.PluginSystem.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Domain\NEXUS3D.Domain.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Formats.Abstractions\NEXUS3D.Formats.Abstractions.csproj" />
-    <ProjectReference Include="..\..\src\NEXUS3D.Formats.Obj\NEXUS3D.Formats.Obj.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Infrastructure\NEXUS3D.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Conversion.Abstractions\NEXUS3D.Conversion.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\NEXUS3D.Conversion.Domain\NEXUS3D.Conversion.Domain.csproj" />

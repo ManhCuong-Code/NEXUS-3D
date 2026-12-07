@@ -1,6 +1,7 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using NEXUS3D.Domain.Enums;
+using NEXUS3D.Formats.Abstractions;
 using NEXUS3D.Shared.Helpers;
 
 namespace NEXUS3D.App.ViewModels;
@@ -32,7 +33,11 @@ public sealed partial class BatchFileItemViewModel : ObservableObject
     {
         FilePath = filePath;
         FileName = Path.GetFileName(filePath);
-        Extension = Path.GetExtension(filePath).ToLowerInvariant();
+        Extension = FileName.EndsWith(".geo.json", StringComparison.OrdinalIgnoreCase)
+            ? ".geo.json"
+            : FileName.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase)
+                ? ".voxel.json"
+                : Path.GetExtension(filePath).ToLowerInvariant();
 
         if (File.Exists(filePath))
         {
@@ -50,9 +55,17 @@ public sealed partial class BatchFileItemViewModel : ObservableObject
         if (name.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.VoxelJson;
 
         string ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".json" && File.Exists(path))
+        {
+            var sniffed = JsonModelFormatSniffer.DetectFromFile(path);
+            if (sniffed is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+            {
+                return sniffed;
+            }
+        }
+
         return ext switch
         {
-            ".obj" => ModelFormatType.Obj,
             ".schem" or ".schematic" => ModelFormatType.Schematic,
             ".json" => ModelFormatType.VoxelJson,
             _ => ModelFormatType.Unknown

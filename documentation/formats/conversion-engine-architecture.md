@@ -10,7 +10,6 @@ Trong các hệ thống xử lý 3D truyền thống, việc hỗ trợ $N$ đ�
 **NEXUS-3D** giải quyết triệt để vấn đề này bằng mô hình **Hub-and-Spoke**, trong đó **Universal Scene Model (USM)** đóng vai trò là "Ngôn ngữ chung" (Universal Intermediate Representation - IR) tại trung tâm:
 
 ```
-[Wavefront OBJ / MTL] ──┐                                  ┌──> [Wavefront OBJ / MTL]
 [Sponge v2 / v3]      ──┼──> [ USM: Scene3D ] ──┼──> [Sponge v2 / v3]
 [Legacy Schematic]    ──┤   (Nodes, Meshes,    ├──> [Legacy Schematic]
 [Voxel JSON]          ──┤    VoxelGrids,       ├──> [Voxel JSON]
@@ -110,13 +109,13 @@ flowchart TD
 
 ### Các bước thích ứng biểu diễn hình học (Representation Adaptation):
 1. **Mesh $\to$ Voxel (Voxelization)**:
-   - Áp dụng khi Target là Voxel JSON hoặc Schematic, nhưng Source lại chứa MeshData (ví dụ OBJ).
+   - Áp dụng khi Target là Voxel JSON hoặc Schematic, nhưng Source lại chứa MeshData.
    - Thực hiện rasterization qua `IMeshToVoxelConverter`.
 2. **Voxel $\to$ Mesh (Meshing)**:
-   - Áp dụng khi Target là OBJ hoặc Bedrock Geometry, nhưng Source chỉ chứa VoxelGrid (ví dụ Schematic).
+   - Áp dụng khi Target là Bedrock Geometry, nhưng Source chỉ chứa VoxelGrid (ví dụ Schematic).
    - Thực hiện trích xuất bề mặt với `GreedyMeshing` qua `IVoxelToMeshConverter`.
 3. **Bedrock Bones/Cubes $\to$ Mesh (Baking)**:
-   - Áp dụng khi Source là Bedrock Geometry chứa phân cấp Bone/Cube và đích đến là OBJ hoặc Voxel.
+   - Áp dụng khi Source là Bedrock Geometry chứa phân cấp Bone/Cube và đích đến là Voxel.
    - Thực hiện flatten cây phân cấp bằng `IBedrockCubeToMeshConverter`.
 
 ---
@@ -127,7 +126,6 @@ flowchart TD
 |---|---|---|---|---|---|
 | **Sponge Schematic (v2/v3)** | Native 3D Paletted Grid | Qua Voxelization | Không | Minecraft BlockStates | Right-handed (Y-up) |
 | **Legacy Schematic** | 3D BlockID/Data Grid | Qua Voxelization | Không | Legacy Block IDs | Right-handed (Y-up) |
-| **Wavefront OBJ / MTL** | Qua Meshing | Native Polygon Mesh | Không | MTL Phong / Textures | Right-handed (Y-up) |
 | **Voxel JSON** | Native Dialects | Qua Voxelization | Không | Custom / Palette | Tùy biến / Y-up |
 | **Bedrock Geometry** | Qua Voxelization | Native Cubes / PolyMesh | Native Bone Hierarchy | Box UV / Per-face UV | Left-handed (Y-up) |
 

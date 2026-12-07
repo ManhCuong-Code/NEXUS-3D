@@ -54,7 +54,6 @@ NEXUS-3D/
 │   ├── NEXUS3D.Infrastructure/          # File system, configuration, SQLite persistence
 │   ├── NEXUS3D.Formats.Abstractions/    # IModelImporter, IModelExporter contracts
 │   ├── NEXUS3D.Formats.Schematic/       # Sponge v1/v2/v3 & Legacy MCEdit NBT engine
-│   ├── NEXUS3D.Formats.Obj/             # Wavefront OBJ & MTL parser/exporter
 │   ├── NEXUS3D.Formats.BedrockGeometry/ # Minecraft Bedrock Geometry JSON reader/writer
 │   ├── NEXUS3D.Formats.VoxelJson/       # Voxel Cuboid JSON reader/writer
 │   ├── NEXUS3D.Conversion.Engine/       # Multi-format conversion coordinator & pipeline
@@ -75,7 +74,6 @@ NEXUS-3D/
 └── tests/
     ├── NEXUS3D.Domain.Tests/
     ├── NEXUS3D.Formats.Schematic.Tests/
-    ├── NEXUS3D.Formats.Obj.Tests/
     ├── NEXUS3D.Formats.Json.Tests/
     ├── NEXUS3D.Conversion.Tests/
     ├── NEXUS3D.Voxelization.Tests/

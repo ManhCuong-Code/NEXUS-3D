@@ -135,6 +135,7 @@ public sealed partial class BedrockBoneNodeViewModel : ObservableObject
 
     public IEnumerable<object> OutlinerChildren => Children.Cast<object>().Concat(Cubes.Cast<object>());
 
+    public int TotalBoneCount => 1 + Children.Sum(c => c.TotalBoneCount);
     public int TotalCubeCount => Cubes.Count + Children.Sum(c => c.TotalCubeCount);
 }
 
@@ -155,7 +156,7 @@ public sealed partial class BedrockGeometryNodeViewModel : ObservableObject
     public ObservableCollection<BedrockBoneNodeViewModel> Bones { get; } = [];
     public ObservableCollection<BedrockBoneNodeViewModel> Children => Bones;
 
-    public int TotalBoneCount => Bones.Count + Bones.Sum(b => b.Children.Count);
+    public int TotalBoneCount => Bones.Sum(b => b.TotalBoneCount);
     public int TotalCubeCount => Bones.Sum(b => b.TotalCubeCount);
 }
 
@@ -184,16 +185,33 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
     private int _totalBones;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceCubeCount))]
     private int _totalCubes;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ValidCubeCount))]
     private int _validCubes;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InvalidCubeCount))]
     private int _errorCubes;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GeneratedMeshCount))]
     private int _meshes;
+
+    [ObservableProperty]
+    private bool _hasInvalidCubeWarning;
+
+    [ObservableProperty]
+    private string _invalidCubeWarningMessage = string.Empty;
+
+    public ObservableCollection<string> InvalidCubeWarnings { get; } = [];
+
+    public int SourceCubeCount => TotalCubes;
+    public int ValidCubeCount => ValidCubes;
+    public int InvalidCubeCount => ErrorCubes;
+    public int GeneratedMeshCount => Meshes;
 
     [ObservableProperty]
     private int _faces;
@@ -317,11 +335,26 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         int cubesWithUv = 0;
         int bonesWithParent = 0;
 
-        // Collect all SceneNodes by name for fast lookup
+        // Collect all SceneNodes by name and by deterministic (geometryIndex, boneOrderIndex)
         var sceneNodesByName = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
+        var sceneNodesByGeoBoneIndex = new Dictionary<(int GeometryIndex, int BoneOrderIndex), SceneNode>();
         foreach (var node in scene.Graph.Traverse())
         {
-            sceneNodesByName.TryAdd(node.Name, node);
+            var props = node.Object?.Properties;
+            bool isCubeNode = props is not null &&
+                              (props.ContainsKey("bedrock.cubeIndex") ||
+                               props.ContainsKey("bedrock.validCubeIndex") ||
+                               props.ContainsKey("CubeId") ||
+                               props.ContainsKey("bedrock.cubeId"));
+            if (!isCubeNode)
+            {
+                sceneNodesByName.TryAdd(node.Name, node);
+                if (props is not null && TryGetIntProperty(props, "bedrock.boneOrderIndex", out int boneOrderIdx))
+                {
+                    int geoIdx = TryGetIntProperty(props, "bedrock.geometryIndex", out int gIdxProp) ? gIdxProp : 0;
+                    sceneNodesByGeoBoneIndex.TryAdd((geoIdx, boneOrderIdx), node);
+                }
+            }
         }
 
         // 1. Try reading from preserved Bedrock JSON document snapshot
@@ -343,11 +376,12 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
 
         if (document is not null && document.Geometries.Count > 0)
         {
-            foreach (var geo in document.Geometries)
+            for (int gIdx = 0; gIdx < document.Geometries.Count; gIdx++)
             {
+                var geo = document.Geometries[gIdx];
                 string geoId = !string.IsNullOrWhiteSpace(geo.Description.Identifier)
                     ? geo.Description.Identifier
-                    : "geometry.model";
+                    : $"geometry.model_{gIdx}";
 
                 var geoVm = new BedrockGeometryNodeViewModel
                 {
@@ -355,6 +389,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                     FormatVersion = document.FormatVersion
                 };
 
+                var boneVmList = new BedrockBoneNodeViewModel[geo.Bones.Count];
                 var boneVmMap = new Dictionary<string, BedrockBoneNodeViewModel>(StringComparer.Ordinal);
 
                 for (int bIdx = 0; bIdx < geo.Bones.Count; bIdx++)
@@ -366,36 +401,59 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                         bonesWithParent++;
                     }
 
-                    sceneNodesByName.TryGetValue(bone.Name, out var boneNode);
+                    SceneNode? boneNode = null;
+                    if (!sceneNodesByGeoBoneIndex.TryGetValue((gIdx, bIdx), out boneNode) &&
+                        !string.IsNullOrWhiteSpace(bone.Name))
+                    {
+                        sceneNodesByName.TryGetValue(bone.Name, out boneNode);
+                    }
+                    if (boneNode is null)
+                    {
+                        sceneNodesByName.TryGetValue($"bone_{bIdx}", out boneNode);
+                    }
+
+                    string resolvedBoneName = !string.IsNullOrWhiteSpace(bone.Name)
+                        ? bone.Name
+                        : (boneNode?.Name ?? $"bone_{bIdx}");
+
+                    Vector3D effectiveRot = bone.EffectiveRotation;
 
                     var boneVm = new BedrockBoneNodeViewModel
                     {
                         NodeId = boneNode?.Id,
-                        Name = bone.Name,
+                        Name = resolvedBoneName,
                         ParentName = bone.Parent,
-                        Pivot = $"{bone.Pivot.X:F1}, {bone.Pivot.Y:F1}, {bone.Pivot.Z:F1}",
-                        Rotation = $"{bone.Rotation.X:F1}°, {bone.Rotation.Y:F1}°, {bone.Rotation.Z:F1}°"
+                        Pivot = FormatVector3(bone.Pivot),
+                        Rotation = FormatRotation3(effectiveRot)
                     };
+
+                    List<SceneNode> cubeChildNodes = boneNode is not null
+                        ? boneNode.Children
+                            .Where(c => c.Object?.Properties.ContainsKey("bedrock.cubeIndex") == true)
+                            .ToList()
+                        : [];
+                    var claimedCubeNodeIds = new HashSet<Guid>();
+                    int validCubeOrderIdx = 0;
 
                     for (int cIdx = 0; cIdx < bone.Cubes.Count; cIdx++)
                     {
                         totalCubes++;
                         var cube = bone.Cubes[cIdx];
-                        if (cube.HasValidOrigin && cube.HasValidSize)
-                        {
-                            validCubes++;
-                        }
-                        else
-                        {
-                            errorCubes++;
-                        }
 
                         if (cube.Uv is not null)
                         {
                             cubesWithUv++;
                         }
 
-                        string cubeName = $"{bone.Name}_cube_{cIdx}";
+                        if (!cube.IsValidForConversion(bone))
+                        {
+                            errorCubes++;
+                            continue;
+                        }
+
+                        validCubes++;
+
+                        string cubeName = $"{resolvedBoneName}_cube_{cIdx}";
                         if (cube.ExtensionData.TryGet("name", out var extNameElem) &&
                             extNameElem.ValueKind == JsonValueKind.String &&
                             !string.IsNullOrWhiteSpace(extNameElem.GetString()))
@@ -403,35 +461,55 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                             cubeName = extNameElem.GetString()!;
                         }
 
-                        // Match child cube node under owning bone SceneNode
+                        // Match valid cube strictly against unclaimed cube-only child nodes
                         SceneNode? cubeNode = null;
-                        if (boneNode is not null)
+                        if (cubeChildNodes.Count > 0)
                         {
-                            cubeNode = boneNode.Children.FirstOrDefault(c => c.Name == cubeName)
-                                       ?? boneNode.Children.ElementAtOrDefault(cIdx);
+                            cubeNode =
+                                cubeChildNodes.FirstOrDefault(c =>
+                                    !claimedCubeNodeIds.Contains(c.Id) &&
+                                    TryGetIntProperty(c.Object?.Properties, "bedrock.validCubeIndex", out int vIdx) &&
+                                    vIdx == validCubeOrderIdx)
+                                ?? cubeChildNodes.FirstOrDefault(c =>
+                                    !claimedCubeNodeIds.Contains(c.Id) &&
+                                    TryGetIntProperty(c.Object?.Properties, "bedrock.cubeIndex", out int srcIdx) &&
+                                    srcIdx == cIdx)
+                                ?? cubeChildNodes.FirstOrDefault(c =>
+                                    !claimedCubeNodeIds.Contains(c.Id) &&
+                                    string.Equals(c.Name, cubeName, StringComparison.Ordinal))
+                                ?? cubeChildNodes.FirstOrDefault(c =>
+                                    !claimedCubeNodeIds.Contains(c.Id));
+
+                            if (cubeNode is not null)
+                            {
+                                claimedCubeNodeIds.Add(cubeNode.Id);
+                            }
                         }
+
+                        validCubeOrderIdx++;
+                        string displayCubeName = cubeNode?.Name ?? cubeName;
 
                         var cubePivot = cube.Pivot ?? bone.Pivot;
                         var cubeRot = cube.Rotation ?? Vector3D.Zero;
                         double inflate = cube.Inflate ?? bone.Inflate ?? 0.0;
                         bool mirror = cube.Mirror ?? bone.Mirror ?? false;
                         string uv = cube.Uv?.Mode == BedrockUvMode.BoxUv
-                            ? $"{cube.Uv.BoxUvOffset.X:F1}, {cube.Uv.BoxUvOffset.Y:F1}"
+                            ? FormatVector2(cube.Uv.BoxUvOffset)
                             : (cube.Uv?.Mode == BedrockUvMode.PerFaceUv ? "PerFace" : "0, 0");
 
-                        string origStr = $"{cube.Origin.X:F1}, {cube.Origin.Y:F1}, {cube.Origin.Z:F1}";
-                        string sizeStr = $"{cube.Size.X:F1}, {cube.Size.Y:F1}, {cube.Size.Z:F1}";
-                        string pivStr = $"{cubePivot.X:F1}, {cubePivot.Y:F1}, {cubePivot.Z:F1}";
-                        string rotStr = $"{cubeRot.X:F1}°, {cubeRot.Y:F1}°, {cubeRot.Z:F1}°";
+                        string origStr = FormatVector3(cube.Origin);
+                        string sizeStr = FormatVector3(cube.Size);
+                        string pivStr = FormatVector3(cubePivot);
+                        string rotStr = FormatRotation3(cubeRot);
 
                         var cubeVm = new BedrockCubeItemViewModel
                         {
                             NodeId = cubeNode?.Id,
                             CubeId = cubeNode?.Id.ToString() ?? Guid.NewGuid().ToString(),
-                            Name = cubeName,
+                            Name = displayCubeName,
                             GeometryId = geoId,
                             BoneId = boneNode?.Id.ToString() ?? string.Empty,
-                            BoneName = bone.Name,
+                            BoneName = resolvedBoneName,
                             ParentBone = bone.Parent,
                             Origin = origStr,
                             Size = sizeStr,
@@ -460,15 +538,26 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                         boneVm.Cubes.Add(cubeVm);
                     }
 
-                    boneVmMap[bone.Name] = boneVm;
+                    boneVmList[bIdx] = boneVm;
+                    if (!string.IsNullOrWhiteSpace(bone.Name))
+                    {
+                        boneVmMap.TryAdd(bone.Name, boneVm);
+                    }
                 }
 
-                // Wire bone hierarchy in topological order
-                foreach (var bone in geo.Bones)
+                // Wire bone hierarchy safely (preventing self-parent and cycle loops in UI tree)
+                var parentMap = new Dictionary<BedrockBoneNodeViewModel, BedrockBoneNodeViewModel>(ReferenceEqualityComparer.Instance);
+                for (int bIdx = 0; bIdx < geo.Bones.Count; bIdx++)
                 {
-                    var boneVm = boneVmMap[bone.Name];
-                    if (!string.IsNullOrEmpty(bone.Parent) && boneVmMap.TryGetValue(bone.Parent, out var parentVm))
+                    var bone = geo.Bones[bIdx];
+                    var boneVm = boneVmList[bIdx];
+                    if (!string.IsNullOrWhiteSpace(bone.Parent) &&
+                        !string.Equals(bone.Parent, bone.Name, StringComparison.Ordinal) &&
+                        boneVmMap.TryGetValue(bone.Parent, out var parentVm) &&
+                        !ReferenceEquals(parentVm, boneVm) &&
+                        !CreatesBoneVmCycle(boneVm, parentVm, parentMap))
                     {
+                        parentMap[boneVm] = parentVm;
                         parentVm.Children.Add(boneVm);
                     }
                     else
@@ -506,8 +595,8 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                         {
                             NodeId = boneNode?.Id,
                             Name = bone.Name,
-                            Pivot = $"{bone.Pivot.X:F1}, {bone.Pivot.Y:F1}, {bone.Pivot.Z:F1}",
-                            Rotation = $"{bone.BindRotationDegrees.X:F1}°, {bone.BindRotationDegrees.Y:F1}°, {bone.BindRotationDegrees.Z:F1}°"
+                            Pivot = FormatVector3(bone.Pivot),
+                            Rotation = FormatRotation3(bone.BindRotationDegrees)
                         };
 
                         if (boneNode is not null)
@@ -571,10 +660,10 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                                     GeometryId = geoVm.Identifier,
                                     BoneId = string.Empty,
                                     BoneName = bone.Name,
-                                    Origin = $"{loc.Offset.X:F1}, {loc.Offset.Y:F1}, {loc.Offset.Z:F1}",
+                                    Origin = FormatVector3(loc.Offset),
                                     Size = "1, 1, 1",
-                                    Pivot = $"{bone.Pivot.X:F1}, {bone.Pivot.Y:F1}, {bone.Pivot.Z:F1}",
-                                    Rotation = $"{rot.X:F1}°, {rot.Y:F1}°, {rot.Z:F1}°",
+                                    Pivot = FormatVector3(bone.Pivot),
+                                    Rotation = FormatRotation3(rot),
                                     Uv = "0, 0",
                                     Mirror = false,
                                     Inflate = 0f,
@@ -621,7 +710,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                     {
                         NodeId = node.Id,
                         Name = node.Name,
-                        Pivot = $"{p.X:F1}, {p.Y:F1}, {p.Z:F1}",
+                        Pivot = FormatVector3(p),
                         Rotation = "0°, 0°, 0°"
                     };
 
@@ -643,9 +732,9 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                                 GeometryId = geoVm.Identifier,
                                 BoneId = node.Id.ToString(),
                                 BoneName = node.Name,
-                                Origin = $"{min.X:F1}, {min.Y:F1}, {min.Z:F1}",
-                                Size = $"{size.X:F1}, {size.Y:F1}, {size.Z:F1}",
-                                Pivot = $"{p.X:F1}, {p.Y:F1}, {p.Z:F1}",
+                                Origin = FormatVector3(min),
+                                Size = FormatVector3(size),
+                                Pivot = FormatVector3(p),
                                 Rotation = "0°, 0°, 0°",
                                 Uv = "0, 0",
                                 Mirror = false,
@@ -713,46 +802,94 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         MissingTextures = 0;
         HasMissingTextureWarning = false;
         MissingTextureWarningMessage = "Missing Texture: Không tìm thấy ảnh Skin tương ứng với Geometry.";
+        HasInvalidCubeWarning = false;
+        InvalidCubeWarningMessage = string.Empty;
+        InvalidCubeWarnings.Clear();
 
-        bool hasDiagExt = scene.Metadata.Extensions.TryGetValue("bedrock:diagnostics", out var diagExt);
+        bool hasDiagExt = scene.Metadata.Extensions.TryGetValue("bedrock:diagnostics", out var diagExt) && diagExt is not null;
         if (hasDiagExt && diagExt != null)
         {
             if (diagExt.Values.TryGetValue("totalGeometries", out var tg) && tg.ValueKind == JsonValueKind.Number) TotalGeometries = tg.GetInt32();
             if (diagExt.Values.TryGetValue("totalBones", out var tb) && tb.ValueKind == JsonValueKind.Number) TotalBones = tb.GetInt32();
             if (diagExt.Values.TryGetValue("totalCubes", out var tc) && tc.ValueKind == JsonValueKind.Number) TotalCubes = tc.GetInt32();
+            else if (diagExt.Values.TryGetValue("sourceCubeCount", out var sc) && sc.ValueKind == JsonValueKind.Number) TotalCubes = sc.GetInt32();
             if (diagExt.Values.TryGetValue("validCubes", out var vc) && vc.ValueKind == JsonValueKind.Number) ValidCubes = vc.GetInt32();
             if (diagExt.Values.TryGetValue("errorCubes", out var ec) && ec.ValueKind == JsonValueKind.Number) ErrorCubes = ec.GetInt32();
+            else if (diagExt.Values.TryGetValue("invalidCubeCount", out var ic) && ic.ValueKind == JsonValueKind.Number) ErrorCubes = ic.GetInt32();
             if (diagExt.Values.TryGetValue("meshes", out var m) && m.ValueKind == JsonValueKind.Number) Meshes = m.GetInt32();
+            else if (diagExt.Values.TryGetValue("generatedMeshCount", out var gm) && gm.ValueKind == JsonValueKind.Number) Meshes = gm.GetInt32();
             if (diagExt.Values.TryGetValue("faces", out var f) && f.ValueKind == JsonValueKind.Number) Faces = f.GetInt32();
             if (diagExt.Values.TryGetValue("vertices", out var v) && v.ValueKind == JsonValueKind.Number) Vertices = v.GetInt32();
             if (diagExt.Values.TryGetValue("triangles", out var tr) && tr.ValueKind == JsonValueKind.Number) Triangles = tr.GetInt32();
             if (diagExt.Values.TryGetValue("cubesWithUv", out var cuv) && cuv.ValueKind == JsonValueKind.Number) CubesWithUv = cuv.GetInt32();
             if (diagExt.Values.TryGetValue("bonesWithParent", out var bwp) && bwp.ValueKind == JsonValueKind.Number) BonesWithParent = bwp.GetInt32();
             if (diagExt.Values.TryGetValue("cubesMissingUv", out var cmuv) && cmuv.ValueKind == JsonValueKind.Number) CubesMissingUv = cmuv.GetInt32();
+            else CubesMissingUv = Math.Max(0, TotalCubes - CubesWithUv);
             if (diagExt.Values.TryGetValue("texturesFound", out var tf) && tf.ValueKind == JsonValueKind.Number) TexturesFound = tf.GetInt32();
             if (diagExt.Values.TryGetValue("missingTextures", out var mt) && mt.ValueKind == JsonValueKind.Number) MissingTextures = mt.GetInt32();
             if (diagExt.Values.TryGetValue("hasMissingTextureWarning", out var hmtw) && (hmtw.ValueKind is JsonValueKind.True or JsonValueKind.False)) HasMissingTextureWarning = hmtw.GetBoolean();
             if (diagExt.Values.TryGetValue("missingTextureWarningMessage", out var mtwm) && mtwm.ValueKind == JsonValueKind.String) MissingTextureWarningMessage = mtwm.GetString() ?? MissingTextureWarningMessage;
         }
+        else
+        {
+            var sceneMeshes = scene.Graph.Traverse()
+                .Select(n => n.Object)
+                .Where(obj => obj is not null)
+                .SelectMany(obj => obj!.Meshes)
+                .ToList();
 
-        var sceneMeshes = scene.Graph.Traverse()
-            .Select(n => n.Object)
-            .Where(obj => obj is not null)
-            .SelectMany(obj => obj!.Meshes)
-            .ToList();
+            TotalGeometries = document?.Geometries.Count ?? Math.Max(1, Geometries.Count);
+            TotalBones = totalBones;
+            TotalCubes = totalCubes;
+            ValidCubes = validCubes;
+            ErrorCubes = errorCubes;
+            Meshes = sceneMeshes.Count > 0 ? sceneMeshes.Count : validCubes;
+            Faces = sceneMeshes.Sum(m => m.Faces.Count);
+            Vertices = sceneMeshes.Sum(m => m.Vertices.Count);
+            Triangles = sceneMeshes.Sum(m => m.Faces.Sum(fc => Math.Max(0, fc.VertexIndices.Count - 2)));
+            CubesWithUv = cubesWithUv;
+            CubesMissingUv = Math.Max(0, TotalCubes - CubesWithUv);
+            BonesWithParent = bonesWithParent;
+        }
 
-        if (TotalGeometries == 0) TotalGeometries = document?.Geometries.Count ?? Math.Max(1, Geometries.Count);
-        if (TotalBones == 0) TotalBones = totalBones;
-        if (TotalCubes == 0) TotalCubes = totalCubes;
-        if (ValidCubes == 0 && TotalCubes > 0) ValidCubes = validCubes > 0 ? validCubes : TotalCubes - errorCubes;
-        if (ErrorCubes == 0 && TotalCubes > ValidCubes) ErrorCubes = TotalCubes - ValidCubes;
-        if (Meshes == 0) Meshes = sceneMeshes.Count > 0 ? sceneMeshes.Count : totalCubes;
-        if (Faces == 0) Faces = sceneMeshes.Sum(m => m.Faces.Count);
-        if (Vertices == 0) Vertices = sceneMeshes.Sum(m => m.Vertices.Count);
-        if (Triangles == 0) Triangles = sceneMeshes.Sum(m => m.Faces.Sum(fc => Math.Max(0, fc.VertexIndices.Count - 2)));
-        if (CubesWithUv == 0 && TotalCubes > 0) CubesWithUv = cubesWithUv > 0 ? cubesWithUv : TotalCubes;
-        if (CubesMissingUv == 0) CubesMissingUv = Math.Max(0, TotalCubes - CubesWithUv);
-        if (BonesWithParent == 0) BonesWithParent = bonesWithParent;
+        foreach (var w in scene.Metadata.Warnings)
+        {
+            if (string.IsNullOrWhiteSpace(w.Message))
+            {
+                continue;
+            }
+
+            if (string.Equals(w.Code, "BEDROCK_INVALID_CUBE", StringComparison.Ordinal) ||
+                string.Equals(w.Code, "BEDROCK_INVALID_POLYMESH", StringComparison.Ordinal) ||
+                w.Code.StartsWith("JSON", StringComparison.OrdinalIgnoreCase) ||
+                w.SourceComponent.Contains("Bedrock", StringComparison.OrdinalIgnoreCase) ||
+                w.SourceComponent.Contains(".cubes", StringComparison.OrdinalIgnoreCase) ||
+                w.SourceComponent.Contains(".bones", StringComparison.OrdinalIgnoreCase) ||
+                w.Message.Contains("cube", StringComparison.OrdinalIgnoreCase) ||
+                w.Message.Contains("bone", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!InvalidCubeWarnings.Contains(w.Message))
+                {
+                    InvalidCubeWarnings.Add(w.Message);
+                }
+            }
+        }
+
+        if (ErrorCubes > 0 || InvalidCubeWarnings.Count > 0)
+        {
+            HasInvalidCubeWarning = true;
+            if (ErrorCubes > 0)
+            {
+                string summary = $"Detected {ErrorCubes} invalid/incomplete cube(s) out of {TotalCubes} source cube(s); {ValidCubes} valid cube(s) built.";
+                InvalidCubeWarningMessage = InvalidCubeWarnings.Count > 0
+                    ? $"{summary} {InvalidCubeWarnings[0]}"
+                    : summary;
+            }
+            else
+            {
+                InvalidCubeWarningMessage = InvalidCubeWarnings[0];
+            }
+        }
 
         BoneCount = TotalBones;
         CubeCount = TotalCubes;
@@ -793,7 +930,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                 if (!string.IsNullOrWhiteSpace(slot.Channel)) return true;
             }
 
-            foreach (var key in new[] { "diffuseTexture", "obj.mtl.map_Kd", "voxel.textureReference" })
+            foreach (var key in new[] { "diffuseTexture", "voxel.textureReference" })
             {
                 if (mat.CustomProperties.TryGetValue(key, out var prop) &&
                     prop.ValueKind == JsonValueKind.String &&
@@ -849,12 +986,37 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                 searchDirs.Add(Path.Combine(parent, "textures", "entity"));
                 searchDirs.Add(Path.Combine(parent, "textures"));
                 searchDirs.Add(parent);
+
+                var grandparent = Directory.GetParent(parent)?.FullName;
+                if (!string.IsNullOrEmpty(grandparent) && Directory.Exists(grandparent))
+                {
+                    searchDirs.Add(Path.Combine(grandparent, "textures", "entity"));
+                    searchDirs.Add(Path.Combine(grandparent, "textures"));
+                    searchDirs.Add(Path.Combine(grandparent, "textures", "models"));
+                    searchDirs.Add(Path.Combine(grandparent, "texture"));
+                }
             }
 
             var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "skin", "steve", "alex", "default", "texture"
             };
+
+            string? sourceStemPath = !string.IsNullOrWhiteSpace(explicitFilePath)
+                ? explicitFilePath
+                : scene.Metadata.Source?.OriginalFileName;
+            if (!string.IsNullOrWhiteSpace(sourceStemPath))
+            {
+                string fileStem = Path.GetFileNameWithoutExtension(sourceStemPath);
+                if (!string.IsNullOrWhiteSpace(fileStem))
+                {
+                    candidates.Add(fileStem);
+                    if (fileStem.EndsWith(".geo", StringComparison.OrdinalIgnoreCase) && fileStem.Length > 4)
+                    {
+                        candidates.Add(fileStem[..^4]);
+                    }
+                }
+            }
 
             if (document != null)
             {
@@ -864,9 +1026,16 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                     if (!string.IsNullOrEmpty(id))
                     {
                         candidates.Add(id);
-                        if (id.StartsWith("geometry.", StringComparison.OrdinalIgnoreCase))
+                        string trimmed = id.StartsWith("geometry.", StringComparison.OrdinalIgnoreCase)
+                            ? id[9..]
+                            : id;
+                        if (!string.IsNullOrWhiteSpace(trimmed))
                         {
-                            candidates.Add(id[9..]);
+                            candidates.Add(trimmed);
+                            foreach (string seg in trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                            {
+                                candidates.Add(seg);
+                            }
                         }
                     }
                 }
@@ -886,7 +1055,14 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                     {
                         name = name[..^9];
                     }
-                    candidates.Add(name);
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        candidates.Add(name);
+                        foreach (string seg in name.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            candidates.Add(seg);
+                        }
+                    }
                 }
             }
 
@@ -924,21 +1100,39 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         var cubeNode = _currentScene.Graph.FindNode(cubeVm.NodeId.Value);
         if (cubeNode?.Object is null) return;
 
-        Vector3D origin = ParseVector3D(cubeVm.Origin, Vector3D.Zero);
-        Vector3D size = ParseVector3D(cubeVm.Size, Vector3D.One);
-        Vector3D pivot = ParseVector3D(cubeVm.Pivot, Vector3D.Zero);
-        Vector3D rot = ParseVector3D(cubeVm.Rotation, Vector3D.Zero);
+        Vector3D fallbackOrigin = cubeVm.SourceCube is { } srcOriginCube && srcOriginCube.Origin.IsFinite() ? srcOriginCube.Origin : Vector3D.Zero;
+        Vector3D fallbackSize = cubeVm.SourceCube is { } srcSizeCube && srcSizeCube.Size.IsFinite() ? srcSizeCube.Size : Vector3D.One;
+        Vector3D fallbackPivot = cubeVm.SourceCube?.Pivot is { } srcPivot && srcPivot.IsFinite()
+            ? srcPivot
+            : (cubeVm.SourceBone is { } srcPivotBone && srcPivotBone.Pivot.IsFinite() ? srcPivotBone.Pivot : Vector3D.Zero);
+        Vector3D fallbackRot = cubeVm.SourceCube?.Rotation is { } srcRot && srcRot.IsFinite() ? srcRot : Vector3D.Zero;
+
+        Vector3D origin = ParseVector3D(cubeVm.Origin, fallbackOrigin);
+        Vector3D size = ParseVector3D(cubeVm.Size, fallbackSize);
+        Vector3D pivot = ParseVector3D(cubeVm.Pivot, fallbackPivot);
+        Vector3D rot = ParseVector3D(cubeVm.Rotation, fallbackRot);
+        double safeInflate = float.IsFinite(cubeVm.Inflate)
+            ? cubeVm.Inflate
+            : (cubeVm.SourceCube?.Inflate is double srcInf && double.IsFinite(srcInf)
+                ? srcInf
+                : (cubeVm.SourceBone?.Inflate is double boneInf && double.IsFinite(boneInf) ? boneInf : 0.0));
 
         BedrockCubeUv? uv = null;
         if (!string.IsNullOrWhiteSpace(cubeVm.Uv))
         {
             if (cubeVm.Uv.Contains("PerFace", StringComparison.OrdinalIgnoreCase))
             {
-                uv = cubeVm.SourceCube?.Uv ?? BedrockCubeUv.CreatePerFaceUv();
+                uv = cubeVm.SourceCube?.Uv?.Mode == BedrockUvMode.PerFaceUv
+                    ? cubeVm.SourceCube.Uv
+                    : BedrockCubeUv.CreatePerFaceUv();
             }
-            else
+            else if (cubeVm.SourceCube?.Uv?.Mode == BedrockUvMode.BoxUv ||
+                     !string.Equals(cubeVm.Uv, cubeVm.OriginalUv, StringComparison.Ordinal))
             {
-                Vector2D uvOffset = ParseVector2D(cubeVm.Uv, Vector2D.Zero);
+                Vector2D fallbackUv = cubeVm.SourceCube?.Uv?.Mode == BedrockUvMode.BoxUv && cubeVm.SourceCube.Uv.BoxUvOffset.IsFinite()
+                    ? cubeVm.SourceCube.Uv.BoxUvOffset
+                    : Vector2D.Zero;
+                Vector2D uvOffset = ParseVector2D(cubeVm.Uv, fallbackUv);
                 uv = BedrockCubeUv.CreateBoxUv(uvOffset.X, uvOffset.Y);
             }
         }
@@ -950,7 +1144,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
             string.Equals(cubeVm.Pivot, cubeVm.OriginalPivot, StringComparison.Ordinal) &&
             string.Equals(cubeVm.Rotation, cubeVm.OriginalRotation, StringComparison.Ordinal) &&
             string.Equals(cubeVm.Uv, cubeVm.OriginalUv, StringComparison.Ordinal) &&
-            Math.Abs(cubeVm.Inflate - cubeVm.OriginalInflate) < 1e-6 &&
+            Math.Abs(safeInflate - cubeVm.OriginalInflate) < 1e-6 &&
             cubeVm.Mirror == cubeVm.OriginalMirror)
         {
             bedrockCube = cubeVm.SourceCube;
@@ -963,7 +1157,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                 Size = size,
                 Pivot = pivot,
                 Rotation = rot != Vector3D.Zero ? rot : null,
-                Inflate = cubeVm.Inflate,
+                Inflate = safeInflate,
                 Mirror = cubeVm.Mirror,
                 Uv = uv
             };
@@ -1013,17 +1207,38 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         cubeNode.Object.Properties["Size"] = JsonSerializer.SerializeToElement(new[] { size.X, size.Y, size.Z });
         cubeNode.Object.Properties["Pivot"] = JsonSerializer.SerializeToElement(new[] { pivot.X, pivot.Y, pivot.Z });
         cubeNode.Object.Properties["Rotation"] = JsonSerializer.SerializeToElement(new[] { rot.X, rot.Y, rot.Z });
-        cubeNode.Object.Properties["UV"] = JsonSerializer.SerializeToElement(cubeVm.Uv);
-        cubeNode.Object.Properties["Inflate"] = JsonSerializer.SerializeToElement(cubeVm.Inflate);
+        cubeNode.Object.Properties["Inflate"] = JsonSerializer.SerializeToElement(safeInflate);
         cubeNode.Object.Properties["Mirror"] = JsonSerializer.SerializeToElement(cubeVm.Mirror);
 
         cubeNode.Object.Properties["bedrock.origin"] = cubeNode.Object.Properties["Origin"];
         cubeNode.Object.Properties["bedrock.size"] = cubeNode.Object.Properties["Size"];
         cubeNode.Object.Properties["bedrock.pivot"] = cubeNode.Object.Properties["Pivot"];
         cubeNode.Object.Properties["bedrock.rotation"] = cubeNode.Object.Properties["Rotation"];
-        cubeNode.Object.Properties["bedrock.uv"] = cubeNode.Object.Properties["UV"];
         cubeNode.Object.Properties["bedrock.inflate"] = cubeNode.Object.Properties["Inflate"];
         cubeNode.Object.Properties["bedrock.mirror"] = cubeNode.Object.Properties["Mirror"];
+
+        if (uv?.Mode == BedrockUvMode.PerFaceUv)
+        {
+            cubeNode.Object.Properties["UV"] = JsonSerializer.SerializeToElement("PerFace");
+            cubeNode.Object.Properties["bedrock.uv"] = cubeNode.Object.Properties["UV"];
+            cubeNode.Object.Properties["bedrock.uvMode"] = JsonSerializer.SerializeToElement(nameof(BedrockUvMode.PerFaceUv));
+            cubeNode.Object.Properties.Remove("bedrock.boxUvOffset");
+        }
+        else if (uv?.Mode == BedrockUvMode.BoxUv)
+        {
+            string formattedUv = FormatVector2(uv.BoxUvOffset);
+            cubeNode.Object.Properties["UV"] = JsonSerializer.SerializeToElement(formattedUv);
+            cubeNode.Object.Properties["bedrock.uv"] = cubeNode.Object.Properties["UV"];
+            cubeNode.Object.Properties["bedrock.uvMode"] = JsonSerializer.SerializeToElement(nameof(BedrockUvMode.BoxUv));
+            cubeNode.Object.Properties["bedrock.boxUvOffset"] = JsonSerializer.SerializeToElement(new[] { uv.BoxUvOffset.X, uv.BoxUvOffset.Y });
+        }
+        else
+        {
+            cubeNode.Object.Properties["UV"] = JsonSerializer.SerializeToElement("None");
+            cubeNode.Object.Properties["bedrock.uv"] = cubeNode.Object.Properties["UV"];
+            cubeNode.Object.Properties["bedrock.uvMode"] = JsonSerializer.SerializeToElement("None");
+            cubeNode.Object.Properties.Remove("bedrock.boxUvOffset");
+        }
 
         if (_inspector is not null)
         {
@@ -1065,9 +1280,12 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         if (cube is null) return;
 
         // Ensure SelectedBone reflects the cube's owning bone
-        if (!string.IsNullOrEmpty(cube.BoneName) && (SelectedBone is null || SelectedBone.Name != cube.BoneName))
+        if (SelectedBone is null || !SelectedBone.Cubes.Contains(cube))
         {
-            var owningBone = GetAllBones(RootBones).FirstOrDefault(b => b.Name == cube.BoneName);
+            var owningBone = GetAllBones(RootBones).FirstOrDefault(b => b.Cubes.Contains(cube))
+                             ?? (!string.IsNullOrEmpty(cube.BoneName)
+                                 ? GetAllBones(RootBones).FirstOrDefault(b => b.Name == cube.BoneName)
+                                 : null);
             if (owningBone is not null)
             {
                 SelectedBone = owningBone;
@@ -1135,7 +1353,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
 
             if (matchingCube is not null)
             {
-                SelectedGeometry = Geometries.FirstOrDefault(g => g.Bones.Any(b => b.Name == bone.Name || GetAllBones(b.Children).Any(c => c.Name == bone.Name)))
+                SelectedGeometry = Geometries.FirstOrDefault(g => GetAllBones(g.Bones).Any(b => ReferenceEquals(b, bone)))
                                    ?? Geometries.FirstOrDefault();
                 SelectedBone = bone;
                 SelectedCube = matchingCube;
@@ -1163,7 +1381,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
             if (string.Equals(bone.NodeId?.ToString(), nodeId, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(bone.Name, nodeId, StringComparison.OrdinalIgnoreCase))
             {
-                SelectedGeometry = Geometries.FirstOrDefault(g => g.Bones.Any(b => b.Name == bone.Name || GetAllBones(b.Children).Any(c => c.Name == bone.Name)))
+                SelectedGeometry = Geometries.FirstOrDefault(g => GetAllBones(g.Bones).Any(b => ReferenceEquals(b, bone)))
                                    ?? Geometries.FirstOrDefault();
                 SelectedBone = bone;
                 if (SelectedGeometry is not null) SelectedGeometry.IsExpanded = true;
@@ -1230,33 +1448,53 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         }
     }
 
+    private static string FormatNumber(double value)
+    {
+        if (!double.IsFinite(value)) return "0";
+        double normalized = value == 0 ? 0.0 : value;
+        return normalized.ToString("G15", CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatVector3(Vector3D v) =>
+        $"{FormatNumber(v.X)}, {FormatNumber(v.Y)}, {FormatNumber(v.Z)}";
+
+    private static string FormatRotation3(Vector3D v) =>
+        $"{FormatNumber(v.X)}°, {FormatNumber(v.Y)}°, {FormatNumber(v.Z)}°";
+
+    private static string FormatVector2(Vector2D v) =>
+        $"{FormatNumber(v.X)}, {FormatNumber(v.Y)}";
+
     public static Vector3D ParseVector3D(string? input, Vector3D fallback = default)
     {
-        if (string.IsNullOrWhiteSpace(input)) return fallback;
+        Vector3D safeFallback = fallback.IsFinite() ? fallback : Vector3D.Zero;
+        if (string.IsNullOrWhiteSpace(input)) return safeFallback;
         var cleaned = input.Replace("°", "").Replace("[", "").Replace("]", "");
         var parts = cleaned.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 3 &&
             double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
             double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y) &&
-            double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double z))
+            double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double z) &&
+            double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z))
         {
             return new Vector3D(x, y, z);
         }
-        return fallback;
+        return safeFallback;
     }
 
     public static Vector2D ParseVector2D(string? input, Vector2D fallback = default)
     {
-        if (string.IsNullOrWhiteSpace(input)) return fallback;
+        Vector2D safeFallback = fallback.IsFinite() ? fallback : Vector2D.Zero;
+        if (string.IsNullOrWhiteSpace(input)) return safeFallback;
         var cleaned = input.Replace("[", "").Replace("]", "");
         var parts = cleaned.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 2 &&
             double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
-            double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
+            double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y) &&
+            double.IsFinite(x) && double.IsFinite(y))
         {
             return new Vector2D(x, y);
         }
-        return fallback;
+        return safeFallback;
     }
 
     private static string? GetPropString(Dictionary<string, JsonElement>? props, string key1, string key2)
@@ -1265,13 +1503,58 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
         if (props.TryGetValue(key1, out var elem) || props.TryGetValue(key2, out elem))
         {
             if (elem.ValueKind == JsonValueKind.String) return elem.GetString();
+            if (elem.ValueKind == JsonValueKind.Number && elem.TryGetDouble(out double d)) return FormatNumber(d);
             if (elem.ValueKind == JsonValueKind.Array)
             {
-                var items = elem.EnumerateArray().Select(e => e.ToString()).ToArray();
+                var items = elem.EnumerateArray().Select(e =>
+                    e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out double itemD)
+                        ? FormatNumber(itemD)
+                        : e.ToString()).ToArray();
                 return string.Join(", ", items);
             }
             return elem.ToString();
         }
         return null;
+    }
+
+    private static bool TryGetIntProperty(Dictionary<string, JsonElement>? props, string key, out int value)
+    {
+        value = 0;
+        if (props is null || !props.TryGetValue(key, out var elem))
+        {
+            return false;
+        }
+
+        if (elem.ValueKind == JsonValueKind.Number && elem.TryGetInt32(out value))
+        {
+            return true;
+        }
+
+        if (elem.ValueKind == JsonValueKind.String && int.TryParse(elem.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool CreatesBoneVmCycle(
+        BedrockBoneNodeViewModel child,
+        BedrockBoneNodeViewModel candidateParent,
+        Dictionary<BedrockBoneNodeViewModel, BedrockBoneNodeViewModel> parentMap)
+    {
+        var cursor = candidateParent;
+        var visited = new HashSet<BedrockBoneNodeViewModel>(ReferenceEqualityComparer.Instance);
+        while (cursor is not null)
+        {
+            if (ReferenceEquals(cursor, child) || !visited.Add(cursor))
+            {
+                return true;
+            }
+
+            parentMap.TryGetValue(cursor, out cursor);
+        }
+
+        return false;
     }
 }

@@ -34,7 +34,17 @@ public sealed partial class ViewportViewModel : BaseViewModel
     private readonly IFileClassificationService _fileClassificationService;
     private readonly IConversionCompatibilityService _compatibilityService;
     private readonly IConversionExecutor _conversionExecutor;
+    private readonly INotificationService _notificationService;
+    private readonly IFormatRegistry _formatRegistry;
     private readonly ILogger<ViewportViewModel> _logger;
+
+    private bool _isLoadingFileInternally;
+    private bool _suppressSessionSyncInTabChange;
+    private Task _pendingSceneSyncTask = Task.CompletedTask;
+
+    public Task WaitForPendingSceneLoadAsync() => _pendingSceneSyncTask;
+
+    public bool IsLastSceneLoadCancelled { get; private set; }
 
     public CameraViewModel Camera { get; }
     public RenderSettingsViewModel Settings { get; }
@@ -82,6 +92,15 @@ public sealed partial class ViewportViewModel : BaseViewModel
     [ObservableProperty]
     private VoxelPosition? _highlightedBlockCoord;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWarning))]
+    private string? _warningMessage;
+
+    [ObservableProperty]
+    private string? _warningDetails;
+
+    public bool HasWarning => !string.IsNullOrWhiteSpace(WarningMessage);
+
     public ITransformService TransformService => _transformService;
     public ISelectionService SelectionService => _selectionService;
     public IUndoRedoService UndoRedoService => _undoRedoService;
@@ -97,6 +116,8 @@ public sealed partial class ViewportViewModel : BaseViewModel
         IFileClassificationService fileClassificationService,
         IConversionCompatibilityService compatibilityService,
         IConversionExecutor conversionExecutor,
+        INotificationService notificationService,
+        IFormatRegistry formatRegistry,
         CameraViewModel camera,
         RenderSettingsViewModel settings,
         SceneHierarchyViewModel hierarchy,
@@ -116,6 +137,8 @@ public sealed partial class ViewportViewModel : BaseViewModel
         _fileClassificationService = fileClassificationService;
         _compatibilityService = compatibilityService;
         _conversionExecutor = conversionExecutor;
+        _notificationService = notificationService;
+        _formatRegistry = formatRegistry;
 
         Camera = camera;
         Settings = settings;
@@ -164,6 +187,7 @@ public sealed partial class ViewportViewModel : BaseViewModel
             Skeletons.RootBones.Clear();
             _selectionService.ClearSelection();
             Inspector.Clear();
+            ClearWarning();
             return;
         }
 
@@ -186,31 +210,61 @@ public sealed partial class ViewportViewModel : BaseViewModel
         // Activate specialized workspace based on document category
         if (newValue.RawUsmScene is not null)
         {
-            switch (newValue.Category)
-            {
-                case FormatCategory.MinecraftSchematic:
-                    BlockWorkspace.LoadFromScene(newValue.RawUsmScene);
-                    break;
-                case FormatCategory.VoxelModel:
-                    VoxelWorkspace.LoadFromScene(newValue.RawUsmScene);
-                    break;
-                case FormatCategory.BedrockGeometry:
-                    BedrockWorkspace.LoadFromScene(newValue.RawUsmScene);
-                    break;
-            }
+            ActivateSpecializedWorkspace(newValue);
 
-            _workspaceSession.SetActiveScene(newValue.RawUsmScene, newValue.FilePath, newValue.FormatDescriptor);
+            if (!_suppressSessionSyncInTabChange &&
+                (!ReferenceEquals(newValue.RawUsmScene, _workspaceSession.ActiveScene) ||
+                 !string.Equals(newValue.FilePath, _workspaceSession.ActiveFilePath, StringComparison.OrdinalIgnoreCase)))
+            {
+                _workspaceSession.SetActiveScene(newValue.RawUsmScene, newValue.FilePath, newValue.FormatDescriptor);
+            }
         }
+
+        RefreshWarningsForTab(newValue, publishNotification: false);
 
         _selectionService.ClearSelection();
         Inspector.Clear();
     }
 
+    private void ActivateSpecializedWorkspace(WorkspaceDocumentTab tab)
+    {
+        if (tab.RawUsmScene is null) return;
+
+        switch (tab.Category)
+        {
+            case FormatCategory.MinecraftSchematic:
+                BlockWorkspace.LoadFromScene(tab.RawUsmScene);
+                break;
+            case FormatCategory.VoxelModel:
+                VoxelWorkspace.LoadFromScene(tab.RawUsmScene);
+                break;
+            case FormatCategory.BedrockGeometry:
+                BedrockWorkspace.LoadFromScene(
+                    tab.RawUsmScene,
+                    string.IsNullOrWhiteSpace(tab.FilePath) ? null : tab.FilePath);
+                break;
+        }
+    }
+
     private async void OnWorkspaceSessionSceneChanged(object? sender, SceneSessionChangedEventArgs e)
     {
+        if (_isLoadingFileInternally)
+        {
+            return;
+        }
+
         if (e.Scene is not null && !ReferenceEquals(e.Scene, RawUsmScene))
         {
-            await LoadSceneModelAsync(e.Scene, e.FilePath);
+            var syncTask = LoadSceneModelAsync(e.Scene, e.FilePath, formatDescriptor: e.Format);
+            _pendingSceneSyncTask = syncTask;
+            try
+            {
+                await syncTask;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to synchronize workspace scene to viewport.");
+            }
         }
         else if (e.Scene is null && Tabs.Count == 0)
         {
@@ -222,20 +276,186 @@ public sealed partial class ViewportViewModel : BaseViewModel
             Skeletons.RootBones.Clear();
             _selectionService.ClearSelection();
             Inspector.Clear();
+            ClearWarning();
         }
     }
 
-    public async Task LoadSceneModelAsync(Scene3D sceneModel, string? sourcePath = null, CancellationToken cancellationToken = default)
+    [RelayCommand]
+    private void DismissError() => ClearError();
+
+    [RelayCommand]
+    private void DismissWarning()
+    {
+        ClearWarning();
+        if (ActiveTab is not null)
+        {
+            ActiveTab.IsWarningDismissed = true;
+        }
+    }
+
+    private void ClearWarning()
+    {
+        WarningMessage = null;
+        WarningDetails = null;
+    }
+
+    private void RefreshWarningsForTab(WorkspaceDocumentTab? tab, bool publishNotification)
+    {
+        if (tab?.RawUsmScene is null || tab.IsWarningDismissed)
+        {
+            ClearWarning();
+            return;
+        }
+
+        string? msg = BuildSceneWarningMessage(tab.RawUsmScene, tab.Category);
+        WarningMessage = msg;
+
+        if (publishNotification && !string.IsNullOrWhiteSpace(msg))
+        {
+            _notificationService.Publish(
+                "Model Loaded with Warnings",
+                msg,
+                NotificationSeverity.Warning,
+                "Viewport");
+        }
+    }
+
+    [RelayCommand]
+    private async Task SelectBedrockSkinAsync()
+    {
+        if (ActiveTab is not { RawUsmScene: { } source, Category: FormatCategory.BedrockGeometry } tab) return;
+        var picker = new OpenFileDialog { Filter = "PNG (*.png)|*.png", Title = "Chọn ảnh skin Bedrock" };
+        if (picker.ShowDialog() != true) return;
+        try
+        {
+            using var input = File.OpenRead(picker.FileName);
+            _ = new System.Windows.Media.Imaging.PngBitmapDecoder(input,
+                System.Windows.Media.Imaging.BitmapCreateOptions.None,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException)
+        {
+            WarningMessage = $"Không đọc được ảnh PNG. {ex.Message}";
+            return;
+        }
+        foreach (var mat in source.Materials.Materials)
+            mat.CustomProperties["diffuseTexture"] = System.Text.Json.JsonSerializer.SerializeToElement(picker.FileName);
+        await RefreshPreviewAsync(tab, source);
+    }
+
+    [RelayCommand]
+    private async Task SelectBlockPackAsync()
+    {
+        if (ActiveTab is not { RawUsmScene: { } source, Category: FormatCategory.MinecraftSchematic } tab) return;
+        var picker = new OpenFolderDialog { Title = "Chọn thư mục resource pack chứa assets" };
+        if (picker.ShowDialog() != true) return;
+        if (!Directory.Exists(Path.Combine(picker.FolderName, "assets")))
+        {
+            WarningMessage = "Thư mục đã chọn thiếu thư mục con assets.";
+            return;
+        }
+        _renderService.UpdateSettings(_renderService.Settings with { BlockResourcePack = picker.FolderName });
+        await RefreshPreviewAsync(tab, source);
+    }
+
+    private async Task RefreshPreviewAsync(WorkspaceDocumentTab tab, Scene3D source)
+    {
+        var preview = await _renderService.LoadSceneAsync(source);
+        tab.RenderScene = preview;
+        tab.UpdateStats(preview);
+        tab.IsWarningDismissed = false;
+        if (ActiveTab == tab)
+        {
+            Scene = preview;
+            ActivateSpecializedWorkspace(tab);
+            RefreshWarningsForTab(tab, publishNotification: false);
+        }
+    }
+
+    private string? BuildSceneWarningMessage(Scene3D sceneModel, FormatCategory category)
+    {
+        var messages = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? bedrockSummary = null;
+        if (category == FormatCategory.MinecraftSchematic && Scene is { } preview)
+        {
+            if (preview.MissingBlockAssets.Count > 0)
+                messages.Add($"Resource pack thiếu mô hình hoặc ảnh cho {preview.MissingBlockAssets.Count} loại block: {string.Join(", ", preview.MissingBlockAssets.Order().Take(8))}.");
+            else if (!preview.HasBlockResourcePack)
+                messages.Add("Chọn resource pack để hiển thị hình dạng và texture từng block.");
+        }
+
+        if (category == FormatCategory.BedrockGeometry &&
+            BedrockWorkspace.HasInvalidCubeWarning &&
+            !string.IsNullOrWhiteSpace(BedrockWorkspace.InvalidCubeWarningMessage))
+        {
+            bedrockSummary = BedrockWorkspace.InvalidCubeWarningMessage.Trim();
+            if (seen.Add(bedrockSummary))
+            {
+                messages.Add(bedrockSummary);
+            }
+        }
+
+        foreach (var w in sceneModel.Metadata.Warnings)
+        {
+            if (string.IsNullOrWhiteSpace(w.Message))
+            {
+                continue;
+            }
+
+            string rawMsg = w.Message.Trim();
+            if (!string.IsNullOrEmpty(bedrockSummary) &&
+                bedrockSummary.Contains(rawMsg, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string formatted = string.IsNullOrWhiteSpace(w.Code)
+                ? rawMsg
+                : $"[{w.Code.Trim()}] {rawMsg}";
+
+            if (seen.Add(formatted))
+            {
+                messages.Add(formatted);
+            }
+        }
+
+        WarningDetails = string.Join(Environment.NewLine, messages);
+        if (messages.Count == 0)
+        {
+            return null;
+        }
+
+        const int maxItems = 3;
+        string joined = string.Join(" | ", messages.Take(maxItems));
+        if (messages.Count > maxItems)
+        {
+            joined += $" (+{messages.Count - maxItems} more warning(s))";
+        }
+
+        return joined;
+    }
+
+    public async Task LoadSceneModelAsync(
+        Scene3D sceneModel,
+        string? sourcePath = null,
+        CancellationToken cancellationToken = default,
+        FormatCategory? categoryOverride = null,
+        IFormatDescriptor? formatDescriptor = null)
     {
         ArgumentNullException.ThrowIfNull(sceneModel);
+
+        IsLastSceneLoadCancelled = false;
 
         try
         {
             IsBusy = true;
+            ClearError();
+            ClearWarning();
             StatusMessage = $"Preparing 3D render scene for '{sceneModel.Name}'...";
 
-            RawUsmScene = sceneModel;
             var rScene = await _renderService.LoadSceneAsync(sceneModel, cancellationToken);
+            RawUsmScene = sceneModel;
             Scene = rScene;
             LoadedModelName = sceneModel.Name;
             LoadedFilePath = sourcePath ?? string.Empty;
@@ -245,24 +465,29 @@ public sealed partial class ViewportViewModel : BaseViewModel
             _selectionService.ClearSelection();
             Inspector.Clear();
 
+            IFormatDescriptor? resolvedDescriptor = ResolveDescriptorForScene(sceneModel, sourcePath, formatDescriptor);
+            FormatCategory category = categoryOverride ?? ResolveCategoryForScene(sceneModel, sourcePath, resolvedDescriptor);
+            ModelFormatType formatType = resolvedDescriptor?.FormatType ?? ModelFormatType.Unknown;
+            var profileType = category switch
+            {
+                FormatCategory.PolygonMesh => ViewerProfileType.Mesh,
+                FormatCategory.MinecraftSchematic => ViewerProfileType.Block,
+                FormatCategory.VoxelModel => ViewerProfileType.Voxel,
+                FormatCategory.BedrockGeometry => ViewerProfileType.BedrockGeometry,
+                _ => ViewerProfileType.Generic
+            };
+            var profile = ViewerProfileRegistry.GetProfile(profileType);
+
             // Resolve or update tab
             var existingTab = Tabs.FirstOrDefault(t => !string.IsNullOrEmpty(sourcePath) && string.Equals(t.FilePath, sourcePath, StringComparison.OrdinalIgnoreCase));
             if (existingTab is null)
             {
-                var category = ResolveCategoryForScene(sceneModel, sourcePath);
-                var profileType = category switch
-                {
-                    FormatCategory.PolygonMesh => ViewerProfileType.Mesh,
-                    FormatCategory.MinecraftSchematic => ViewerProfileType.Block,
-                    FormatCategory.VoxelModel => ViewerProfileType.Voxel,
-                    FormatCategory.BedrockGeometry => ViewerProfileType.BedrockGeometry,
-                    _ => ViewerProfileType.Generic
-                };
-                var profile = ViewerProfileRegistry.GetProfile(profileType);
                 var tab = new WorkspaceDocumentTab
                 {
                     Title = string.IsNullOrWhiteSpace(sceneModel.Name) ? (Path.GetFileName(sourcePath) ?? "Model") : sceneModel.Name,
                     FilePath = sourcePath ?? string.Empty,
+                    FormatType = formatType,
+                    FormatDescriptor = resolvedDescriptor,
                     Category = category,
                     ViewerProfile = profile,
                     RawUsmScene = sceneModel,
@@ -272,24 +497,74 @@ public sealed partial class ViewportViewModel : BaseViewModel
                 };
                 tab.UpdateStats(rScene);
                 Tabs.Add(tab);
-                ActiveTab = tab;
+
+                _suppressSessionSyncInTabChange = true;
+                try
+                {
+                    ActiveTab = tab;
+                }
+                finally
+                {
+                    _suppressSessionSyncInTabChange = false;
+                }
             }
             else
             {
+                bool wasAlreadyActive = ReferenceEquals(ActiveTab, existingTab);
+                existingTab.IsWarningDismissed = false;
+                existingTab.Title = string.IsNullOrWhiteSpace(sceneModel.Name) ? (Path.GetFileName(sourcePath) ?? existingTab.Title) : sceneModel.Name;
+                existingTab.FormatType = formatType;
+                existingTab.FormatDescriptor = resolvedDescriptor;
+                existingTab.Category = category;
+                existingTab.ViewerProfile = profile;
                 existingTab.RawUsmScene = sceneModel;
                 existingTab.RenderScene = rScene;
                 existingTab.UpdateStats(rScene);
-                ActiveTab = existingTab;
+
+                _suppressSessionSyncInTabChange = true;
+                try
+                {
+                    ActiveTab = existingTab;
+                }
+                finally
+                {
+                    _suppressSessionSyncInTabChange = false;
+                }
+
+                if (wasAlreadyActive)
+                {
+                    ActivateSpecializedWorkspace(existingTab);
+                }
             }
 
+            RefreshWarningsForTab(ActiveTab, publishNotification: true);
             FocusModel();
 
-            StatusMessage = $"Loaded '{sceneModel.Name}' ({rScene.TotalTriangles:N0} triangles, {rScene.TotalVoxels:N0} voxels).";
+            StatusMessage = sceneModel.Metadata.Source?.ImportOptions.TryGetValue("declaredElementCount", out var declared) == true
+                ? $"Đã nạp {rScene.TotalVoxels}/{declared} phần tử của '{sceneModel.Name}'."
+                : $"Loaded '{sceneModel.Name}' ({rScene.TotalTriangles:N0} triangles, {rScene.TotalVoxels:N0} voxels).";
+        }
+        catch (OperationCanceledException)
+        {
+            IsLastSceneLoadCancelled = true;
+            _logger.LogInformation("Scene load into viewport was cancelled for '{ModelName}'.", sceneModel.Name);
+            StatusMessage = "Scene load cancelled.";
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load scene model into viewport");
+            Scene = null;
+            RawUsmScene = null;
+            LoadedModelName = "Load Failed";
+            LoadedFilePath = string.Empty;
+            Hierarchy.RootNodes.Clear();
+            Skeletons.RootBones.Clear();
+            _selectionService.ClearSelection();
+            Inspector.Clear();
+            ClearWarning();
             ErrorMessage = $"Error rendering scene: {ex.Message}";
+            StatusMessage = "Failed to render scene.";
+            _notificationService.Publish("Load Error", ErrorMessage, NotificationSeverity.Error, "Viewport");
         }
         finally
         {
@@ -297,45 +572,70 @@ public sealed partial class ViewportViewModel : BaseViewModel
         }
     }
 
-    public async Task LoadFileAsync(string filePath, CancellationToken cancellationToken = default)
+    public async Task LoadFileAsync(
+        string filePath,
+        CancellationToken cancellationToken = default,
+        FormatCategory? categoryOverride = null)
     {
+        ClearError();
+
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
+            ClearWarning();
             ErrorMessage = "Specified model file does not exist.";
+            _notificationService.Publish("Load Error", ErrorMessage, NotificationSeverity.Error, "Viewport");
             return;
         }
 
         try
         {
             IsBusy = true;
-            ClearError();
             StatusMessage = $"Reading model '{Path.GetFileName(filePath)}'...";
 
+            _isLoadingFileInternally = true;
             var loadResult = await _workspaceSession.LoadFileIntoSessionAsync(filePath, cancellationToken);
+            _isLoadingFileInternally = false;
+
             if (loadResult.IsFailure || loadResult.Value is null)
             {
+                ClearWarning();
                 ErrorMessage = loadResult.ErrorMessage ?? "Failed to parse model.";
+                _notificationService.Publish("Load Error", ErrorMessage, NotificationSeverity.Error, "Viewport");
                 return;
             }
 
-            await LoadSceneModelAsync(loadResult.Value, filePath, cancellationToken);
+            await LoadSceneModelAsync(
+                loadResult.Value,
+                filePath,
+                cancellationToken,
+                categoryOverride,
+                _workspaceSession.ActiveFormat);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error reading model file {Path}", filePath);
+            ClearWarning();
             ErrorMessage = $"Failed to open model: {ex.Message}";
+            _notificationService.Publish("Load Error", ErrorMessage, NotificationSeverity.Error, "Viewport");
         }
         finally
         {
+            _isLoadingFileInternally = false;
             IsBusy = false;
         }
     }
 
     public async Task InspectAndOpenFileAsync(string filePath, bool showInspectionDialog = true)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return;
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            ErrorMessage = "Specified model file does not exist.";
+            _notificationService.Publish("Load Error", ErrorMessage, NotificationSeverity.Error, "Viewport");
+            return;
+        }
 
         var report = _fileClassificationService.ClassifyFile(filePath);
+        var initialCategory = report.Category;
 
         if (showInspectionDialog)
         {
@@ -349,7 +649,11 @@ public sealed partial class ViewportViewModel : BaseViewModel
             if (dialogResult != true) return;
         }
 
-        await LoadFileAsync(filePath);
+        FormatCategory? categoryOverride = showInspectionDialog && report.Category != initialCategory
+            ? report.Category
+            : null;
+
+        await LoadFileAsync(filePath, categoryOverride: categoryOverride);
     }
 
     [RelayCommand]
@@ -358,7 +662,7 @@ public sealed partial class ViewportViewModel : BaseViewModel
         var ofd = new OpenFileDialog
         {
             Title = "Open 3D Model in New Tab",
-            Filter = "All Supported 3D Models (*.obj;*.schem;*.schematic;*.voxel.json;*.geo.json)|*.obj;*.schem;*.schematic;*.voxel.json;*.geo.json|Wavefront OBJ (*.obj)|*.obj|Minecraft Schematic (*.schem;*.schematic)|*.schem;*.schematic|Voxel JSON (*.voxel.json)|*.voxel.json|Bedrock Geometry (*.geo.json)|*.geo.json|All Files (*.*)|*.*"
+            Filter = _formatRegistry.BuildFileDialogFilter(includeAllSupported: true)
         };
 
         if (ofd.ShowDialog() == true)
@@ -434,12 +738,62 @@ public sealed partial class ViewportViewModel : BaseViewModel
         window.ShowDialog();
     }
 
-    private FormatCategory ResolveCategoryForScene(Scene3D scene, string? path)
+    private IFormatDescriptor? ResolveDescriptorForScene(Scene3D scene, string? path, IFormatDescriptor? hint)
+    {
+        string? origFormatId = scene.Metadata.Source?.OriginalFormatId;
+        if (string.Equals(origFormatId, "voxel:json", StringComparison.OrdinalIgnoreCase))
+        {
+            return _formatRegistry.GetByFormatType(ModelFormatType.VoxelJson) ?? hint;
+        }
+
+        if (scene.Skeletons.Count > 0 ||
+            (!string.IsNullOrWhiteSpace(origFormatId) && origFormatId.Contains("bedrock", StringComparison.OrdinalIgnoreCase)) ||
+            string.Equals(scene.Metadata.Source?.OriginalExtension, ".geo.json", StringComparison.OrdinalIgnoreCase))
+        {
+            return _formatRegistry.GetByFormatType(ModelFormatType.BedrockGeometry) ?? hint;
+        }
+
+        if (hint is not null)
+        {
+            return hint;
+        }
+
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            if (JsonModelFormatSniffer.IsPlainJsonExtension(path) && File.Exists(path))
+            {
+                var sniffed = JsonModelFormatSniffer.DetectFromFile(path);
+                if (sniffed is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                {
+                    return _formatRegistry.GetByFormatType(sniffed);
+                }
+            }
+
+            var byPath = _formatRegistry.ResolveByFilePath(path);
+            if (byPath is not null)
+            {
+                return byPath;
+            }
+        }
+
+        string? origExt = scene.Metadata.Source?.OriginalExtension;
+        if (!string.IsNullOrWhiteSpace(origExt))
+        {
+            return _formatRegistry.ResolveByFilePath("model" + origExt);
+        }
+
+        return null;
+    }
+
+    private FormatCategory ResolveCategoryForScene(Scene3D scene, string? path, IFormatDescriptor? descriptorHint = null)
     {
         if (!string.IsNullOrEmpty(path))
         {
             var report = _fileClassificationService.ClassifyFile(path);
-            if (report.Category != FormatCategory.Unknown) return report.Category;
+            if (report.Category != FormatCategory.Unknown && report.Confidence != ConfidenceLevel.Ambiguous)
+            {
+                return report.Category;
+            }
         }
 
         bool hasVoxels = scene.Graph.Nodes.Any(n => n.Object?.VoxelGrids.Count > 0);
@@ -447,8 +801,22 @@ public sealed partial class ViewportViewModel : BaseViewModel
         bool hasMeshes = scene.Graph.Nodes.Any(n => n.Object?.Meshes.Count > 0);
 
         if (hasBones) return FormatCategory.BedrockGeometry;
-        if (hasVoxels) return FormatCategory.MinecraftSchematic;
+        if (hasVoxels)
+        {
+            bool isVoxelJson =
+                descriptorHint?.FormatType == ModelFormatType.VoxelJson ||
+                string.Equals(scene.Metadata.Source?.OriginalFormatId, "voxel:json", StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(path) &&
+                 (path.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase) ||
+                  path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)));
+            return isVoxelJson ? FormatCategory.VoxelModel : FormatCategory.MinecraftSchematic;
+        }
         if (hasMeshes) return FormatCategory.PolygonMesh;
+
+        if (descriptorHint is not null)
+        {
+            return _fileClassificationService.GetCategoryForFormat(descriptorHint.FormatType);
+        }
 
         return FormatCategory.Unknown;
     }
@@ -535,9 +903,14 @@ public sealed partial class ViewportViewModel : BaseViewModel
         // 1. If an individual block is selected
         if (HighlightedBlockCoord.HasValue)
         {
-            var p = HighlightedBlockCoord.Value;
-            var center = new System.Numerics.Vector3(p.X + 0.5f, p.Y + 0.5f, p.Z + 0.5f);
-            Camera.Focus(center, 1.5f);
+            var blockBounds = Controls.Viewport3DControl.ResolveVoxelWorldBounds(RawUsmScene, HighlightedBlockCoord.Value);
+            var center = new System.Numerics.Vector3(
+                (float)(blockBounds.X + blockBounds.SizeX * 0.5),
+                (float)(blockBounds.Y + blockBounds.SizeY * 0.5),
+                (float)(blockBounds.Z + blockBounds.SizeZ * 0.5));
+            double maxDim = Math.Max(blockBounds.SizeX, Math.Max(blockBounds.SizeY, blockBounds.SizeZ));
+            float radius = Math.Max(1.5f, (float)maxDim * 0.8f);
+            Camera.Focus(center, radius);
             return;
         }
 

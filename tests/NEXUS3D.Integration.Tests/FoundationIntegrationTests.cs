@@ -41,9 +41,9 @@ public sealed class FoundationIntegrationTests : IDisposable
         Assert.True(summaryResult.IsSuccess);
         Assert.NotNull(summaryResult.Value);
         Assert.True(summaryResult.Value.IsDatabaseConnected);
-        Assert.Equal(4, summaryResult.Value.SupportedFormatsCount);
-        Assert.True(summaryResult.Value.ConversionProfilesCount >= 4);
-        Assert.True(summaryResult.Value.ActivePluginsCount >= 4);
+        Assert.Equal(3, summaryResult.Value.SupportedFormatsCount);
+        Assert.True(summaryResult.Value.ConversionProfilesCount >= 2);
+        Assert.True(summaryResult.Value.ActivePluginsCount >= 3);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class FoundationIntegrationTests : IDisposable
             SourceFilePath: sampleFile,
             OutputDirectory: Path.Combine(_tempRootDir, "Exports"),
             SourceFormat: ModelFormatType.Schematic,
-            TargetFormat: ModelFormatType.Obj,
+            TargetFormat: ModelFormatType.Schematic,
             ProfileId: null,
             ScaleFactor: 1.0,
             OptimizeMesh: true,

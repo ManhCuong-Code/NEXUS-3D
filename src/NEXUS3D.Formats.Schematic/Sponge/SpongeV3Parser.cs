@@ -43,6 +43,7 @@ public sealed class SpongeV3Parser : ISpongeV3Parser
 
         var effectiveOptions = options ?? SchematicReadOptions.Default;
         NbtCompoundTag schematicComp = SpongeSchematicDetector.ResolveCandidateCompound(document.RootTag);
+        var warnings = new List<WarningRecord>();
 
         // 1. Validate Version = 3
         if (!schematicComp.TryGetInt("Version", out int version))
@@ -59,12 +60,16 @@ public sealed class SpongeV3Parser : ISpongeV3Parser
                 $"Expected Sponge Schematic Version 3, but found Version {version}.");
         }
 
-        // 2. Read DataVersion
+        // 2. Read DataVersion (default with warning if missing/non-positive)
         if (!schematicComp.TryGetInt("DataVersion", out int dataVersion) || dataVersion <= 0)
         {
-            throw new SchematicException(
-                SchematicErrorCodes.MissingRequiredData,
-                "Sponge v3 schematic is missing valid 'DataVersion' TAG_Int.");
+            dataVersion = 3465;
+            warnings.Add(new WarningRecord
+            {
+                Code = SchematicErrorCodes.MissingRequiredData,
+                Message = "Sponge v3 schematic is missing valid 'DataVersion' TAG_Int; defaulted to 3465.",
+                SourceComponent = "SpongeV3Parser"
+            });
         }
 
         // 3. Read and validate Width, Height, Length
@@ -115,8 +120,6 @@ public sealed class SpongeV3Parser : ISpongeV3Parser
         var blockEntities = _blockEntityParser.ParseSpongeV3BlockEntities(blockEntitiesTag);
 
         // 7. Preserve Biomes and Entities with informative warnings
-        var warnings = new List<WarningRecord>();
-
         NbtCompoundTag? preservedBiomes = null;
         if (schematicComp.TryGetCompound("Biomes", out var biomesComp) && biomesComp is not null)
         {

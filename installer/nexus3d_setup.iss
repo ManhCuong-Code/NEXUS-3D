@@ -1,12 +1,12 @@
 ; ==============================================================================
 ; NEXUS-3D Professional Windows Installer Configuration (Inno Setup 6)
 ; Product: NEXUS-3D – Universal 3D Model Converter & Editor
-; Version: 1.0.0
+; Version: 1.1.0
 ; Architecture: Windows 64-bit (x64)
 ; ==============================================================================
 
 #define MyAppName "NEXUS-3D"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "ManhCuong-Code"
 #define MyAppURL "https://github.com/ManhCuong-Code/NEXUS-3D"
 #define MyAppExeName "NEXUS3D.App.exe"
@@ -55,6 +55,10 @@ Name: "sdk"; Description: "Plugin SDK & Developer Documentation"; Types: full cu
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "envPath"; Description: "Add NEXUS-3D CLI to user PATH environment variable"; GroupDescription: "Command Line Options:"; Flags: unchecked; Components: cli
+
+[InstallDelete]
+Type: files; Name: "{app}\Application\NEXUS3D.Formats.Obj.dll"
+Type: files; Name: "{app}\CLI\NEXUS3D.Formats.Obj.dll"
 
 [Files]
 ; WPF Desktop Application Files

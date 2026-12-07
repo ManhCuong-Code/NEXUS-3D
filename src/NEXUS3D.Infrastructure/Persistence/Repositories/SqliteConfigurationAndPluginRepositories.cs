@@ -25,7 +25,7 @@ public sealed class SqliteExportConfigurationRepository : IExportConfigurationRe
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = """
             SELECT Id, ProfileName, TargetFormat, OutputDirectory, OverwriteExisting,
-                   GenerateMtlFile, CompressOutput, CoordinateSystem, DecimalPrecision, UpdatedAtUtc
+                   CompressOutput, CoordinateSystem, DecimalPrecision, UpdatedAtUtc
             FROM ExportConfigurations
             ORDER BY ProfileName ASC;
             """;
@@ -39,13 +39,12 @@ public sealed class SqliteExportConfigurationRepository : IExportConfigurationRe
                 targetFormat: (ModelFormatType)reader.GetInt32(2),
                 outputDirectory: reader.GetString(3),
                 overwriteExisting: reader.GetInt32(4) == 1,
-                generateMtlFile: reader.GetInt32(5) == 1,
-                compressOutput: reader.GetInt32(6) == 1,
-                coordinateSystem: (CoordinateAxisUp)reader.GetInt32(7),
-                decimalPrecision: reader.GetInt32(8))
+                compressOutput: reader.GetInt32(5) == 1,
+                coordinateSystem: (CoordinateAxisUp)reader.GetInt32(6),
+                decimalPrecision: reader.GetInt32(7))
             {
                 Id = Guid.Parse(reader.GetString(0)),
-                UpdatedAtUtc = DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture)
+                UpdatedAtUtc = DateTimeOffset.Parse(reader.GetString(8), CultureInfo.InvariantCulture)
             });
         }
 
@@ -68,16 +67,15 @@ public sealed class SqliteExportConfigurationRepository : IExportConfigurationRe
         cmd.CommandText = """
             INSERT INTO ExportConfigurations (
                 Id, ProfileName, TargetFormat, OutputDirectory, OverwriteExisting,
-                GenerateMtlFile, CompressOutput, CoordinateSystem, DecimalPrecision, UpdatedAtUtc
+                CompressOutput, CoordinateSystem, DecimalPrecision, UpdatedAtUtc
             ) VALUES (
                 $id, $profileName, $targetFormat, $outputDirectory, $overwriteExisting,
-                $generateMtlFile, $compressOutput, $coordinateSystem, $decimalPrecision, $updatedAtUtc
+                $compressOutput, $coordinateSystem, $decimalPrecision, $updatedAtUtc
             )
             ON CONFLICT(ProfileName) DO UPDATE SET
                 TargetFormat = excluded.TargetFormat,
                 OutputDirectory = excluded.OutputDirectory,
                 OverwriteExisting = excluded.OverwriteExisting,
-                GenerateMtlFile = excluded.GenerateMtlFile,
                 CompressOutput = excluded.CompressOutput,
                 CoordinateSystem = excluded.CoordinateSystem,
                 DecimalPrecision = excluded.DecimalPrecision,
@@ -89,7 +87,6 @@ public sealed class SqliteExportConfigurationRepository : IExportConfigurationRe
         cmd.Parameters.AddWithValue("$targetFormat", (int)configuration.TargetFormat);
         cmd.Parameters.AddWithValue("$outputDirectory", configuration.OutputDirectory);
         cmd.Parameters.AddWithValue("$overwriteExisting", configuration.OverwriteExisting ? 1 : 0);
-        cmd.Parameters.AddWithValue("$generateMtlFile", configuration.GenerateMtlFile ? 1 : 0);
         cmd.Parameters.AddWithValue("$compressOutput", configuration.CompressOutput ? 1 : 0);
         cmd.Parameters.AddWithValue("$coordinateSystem", (int)configuration.CoordinateSystem);
         cmd.Parameters.AddWithValue("$decimalPrecision", configuration.DecimalPrecision);

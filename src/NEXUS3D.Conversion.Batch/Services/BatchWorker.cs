@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using NEXUS3D.Conversion.Abstractions.Interfaces;
 using NEXUS3D.Conversion.Abstractions.Models;
 using NEXUS3D.Domain.Enums;
+using NEXUS3D.Formats.Abstractions;
 using NEXUS3D.Shared.Guards;
 
 namespace NEXUS3D.Conversion.Batch.Services;
@@ -276,9 +277,17 @@ public sealed class BatchWorker : IBatchWorker
         if (name.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.VoxelJson;
 
         string ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".json" && File.Exists(path))
+        {
+            var sniffed = JsonModelFormatSniffer.DetectFromFile(path);
+            if (sniffed is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+            {
+                return sniffed;
+            }
+        }
+
         return ext switch
         {
-            ".obj" => ModelFormatType.Obj,
             ".schem" or ".schematic" => ModelFormatType.Schematic,
             ".json" => ModelFormatType.VoxelJson,
             _ => ModelFormatType.Unknown

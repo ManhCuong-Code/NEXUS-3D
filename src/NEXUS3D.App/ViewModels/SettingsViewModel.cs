@@ -28,7 +28,7 @@ public sealed partial class SettingsViewModel : BaseViewModel
     private string _defaultOutputDirectory = string.Empty;
 
     [ObservableProperty]
-    private ModelFormatType _defaultTargetFormat = ModelFormatType.Obj;
+    private ModelFormatType _defaultTargetFormat = ModelFormatType.Schematic;
 
     [ObservableProperty]
     private CoordinateAxisUp _defaultAxisUp = CoordinateAxisUp.YUp;
@@ -78,7 +78,6 @@ public sealed partial class SettingsViewModel : BaseViewModel
 
     public ObservableCollection<ModelFormatType> AvailableTargetFormats { get; } =
     [
-        ModelFormatType.Obj,
         ModelFormatType.Schematic,
         ModelFormatType.VoxelJson,
         ModelFormatType.BedrockGeometry

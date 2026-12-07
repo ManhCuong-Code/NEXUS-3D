@@ -9,6 +9,8 @@ namespace NEXUS3D.App.ViewModels;
 public sealed partial class SceneHierarchyItemViewModel : ObservableObject
 {
     public string Id { get; }
+    public string? TargetNodeId { get; }
+    public bool IsSubmesh { get; }
     public string Name { get; }
     public RenderNodeType NodeType { get; }
     public int TriangleCount { get; }
@@ -24,6 +26,8 @@ public sealed partial class SceneHierarchyItemViewModel : ObservableObject
     public SceneHierarchyItemViewModel(RenderNode node)
     {
         Id = node.Id;
+        TargetNodeId = node.Id;
+        IsSubmesh = false;
         Name = node.Name;
         NodeType = node.NodeType;
         TriangleCount = node.Meshes.Sum(m => m.TriangleCount);
@@ -33,6 +37,25 @@ public sealed partial class SceneHierarchyItemViewModel : ObservableObject
         {
             Children.Add(new SceneHierarchyItemViewModel(child));
         }
+
+        if (node.Meshes.Count > 1 && node.Children.Count == 0)
+        {
+            foreach (var rMesh in node.Meshes)
+            {
+                Children.Add(new SceneHierarchyItemViewModel(rMesh, node.Id));
+            }
+        }
+    }
+
+    private SceneHierarchyItemViewModel(RenderMesh mesh, string parentNodeId)
+    {
+        Id = mesh.Id;
+        TargetNodeId = parentNodeId;
+        IsSubmesh = true;
+        Name = mesh.Name;
+        NodeType = RenderNodeType.Mesh;
+        TriangleCount = mesh.TriangleCount;
+        VoxelCount = 0;
     }
 }
 
@@ -69,38 +92,82 @@ public sealed partial class SceneHierarchyViewModel : ObservableObject
     [RelayCommand]
     public void SelectNode(SceneHierarchyItemViewModel? item)
     {
+        ClearSelectionRecursive(RootNodes, except: item);
+        if (item is not null && !item.IsSelected)
+        {
+            item.IsSelected = true;
+        }
+
         SelectedItem = item;
-        _renderService.SelectNode(item?.Id);
-        NodeSelected?.Invoke(this, item?.Id);
+        string? targetId = item?.TargetNodeId ?? item?.Id;
+        _renderService.SelectNode(targetId);
+        NodeSelected?.Invoke(this, targetId);
     }
 
     public void SelectById(string? nodeId)
     {
+        if (!string.IsNullOrEmpty(nodeId) &&
+            SelectedItem is { IsSubmesh: true } activeSubmesh &&
+            string.Equals(activeSubmesh.TargetNodeId, nodeId, StringComparison.OrdinalIgnoreCase))
+        {
+            ClearSelectionRecursive(RootNodes, except: activeSubmesh);
+            if (!activeSubmesh.IsSelected)
+            {
+                activeSubmesh.IsSelected = true;
+            }
+            return;
+        }
+
         if (string.IsNullOrEmpty(nodeId))
         {
+            ClearSelectionRecursive(RootNodes);
             SelectedItem = null;
             return;
         }
 
-        var found = FindRecursive(RootNodes, nodeId);
+        var found = FindAndExpandRecursive(RootNodes, nodeId);
+        ClearSelectionRecursive(RootNodes, except: found);
         if (found is not null)
         {
             SelectedItem = found;
-            found.IsSelected = true;
+            if (!found.IsSelected)
+            {
+                found.IsSelected = true;
+            }
+        }
+        else
+        {
+            SelectedItem = null;
         }
     }
 
-    private static SceneHierarchyItemViewModel? FindRecursive(IEnumerable<SceneHierarchyItemViewModel> items, string id)
+    private static void ClearSelectionRecursive(IEnumerable<SceneHierarchyItemViewModel> items, SceneHierarchyItemViewModel? except = null)
     {
         foreach (var item in items)
         {
-            if (string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase))
+            if (!ReferenceEquals(item, except) && item.IsSelected)
+            {
+                item.IsSelected = false;
+            }
+            ClearSelectionRecursive(item.Children, except);
+        }
+    }
+
+    private static SceneHierarchyItemViewModel? FindAndExpandRecursive(IEnumerable<SceneHierarchyItemViewModel> items, string id)
+    {
+        foreach (var item in items)
+        {
+            if (!item.IsSubmesh && string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase))
             {
                 return item;
             }
 
-            var childFound = FindRecursive(item.Children, id);
-            if (childFound is not null) return childFound;
+            var childFound = FindAndExpandRecursive(item.Children, id);
+            if (childFound is not null)
+            {
+                item.IsExpanded = true;
+                return childFound;
+            }
         }
 
         return null;

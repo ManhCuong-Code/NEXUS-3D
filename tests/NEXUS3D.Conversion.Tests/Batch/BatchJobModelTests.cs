@@ -14,10 +14,10 @@ public sealed class BatchJobModelTests
         Assert.Equal(0, job.TotalFiles);
         Assert.Equal(100.0, job.PercentComplete);
 
-        var item1 = new BatchJobItem(job.JobId, "model1.obj", "model1.schem", ModelFormatType.Obj, ModelFormatType.Schematic);
-        var item2 = new BatchJobItem(job.JobId, "model2.obj", "model2.schem", ModelFormatType.Obj, ModelFormatType.Schematic);
-        var item3 = new BatchJobItem(job.JobId, "model3.obj", "model3.schem", ModelFormatType.Obj, ModelFormatType.Schematic);
-        var item4 = new BatchJobItem(job.JobId, "model4.obj", "model4.schem", ModelFormatType.Obj, ModelFormatType.Schematic);
+        var item1 = new BatchJobItem(job.JobId, "model1.schem", "model1.schem", ModelFormatType.Schematic, ModelFormatType.Schematic);
+        var item2 = new BatchJobItem(job.JobId, "model2.schem", "model2.schem", ModelFormatType.Schematic, ModelFormatType.Schematic);
+        var item3 = new BatchJobItem(job.JobId, "model3.schem", "model3.schem", ModelFormatType.Schematic, ModelFormatType.Schematic);
+        var item4 = new BatchJobItem(job.JobId, "model4.schem", "model4.schem", ModelFormatType.Schematic, ModelFormatType.Schematic);
 
         job.Items.AddRange([item1, item2, item3, item4]);
 
@@ -53,7 +53,7 @@ public sealed class BatchJobModelTests
     [Fact]
     public void BatchJobItem_StateTransitions_ShouldSetTimestampsAndErrors()
     {
-        var item = new BatchJobItem(Guid.NewGuid(), "input.obj", "output.schem", ModelFormatType.Obj, ModelFormatType.Schematic, 5000);
+        var item = new BatchJobItem(Guid.NewGuid(), "input.schem", "output.schem", ModelFormatType.Schematic, ModelFormatType.Schematic, 5000);
 
         Assert.Equal(BatchItemStatus.Pending, item.Status);
         Assert.Null(item.CompletedAtUtc);

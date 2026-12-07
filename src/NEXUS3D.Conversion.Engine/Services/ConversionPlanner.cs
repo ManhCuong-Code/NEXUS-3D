@@ -86,22 +86,12 @@ public sealed class ConversionPlanner : IConversionPlanner
         bool isVoxelToMesh = (sourceCap.NativeGeometryKind == GeometryKind.VoxelGrid || sourceFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson) &&
                              targetCap.NativeGeometryKind == GeometryKind.PolygonMesh;
 
-        bool isMeshToVoxel = (sourceCap.NativeGeometryKind == GeometryKind.PolygonMesh || sourceFormat == ModelFormatType.Obj) &&
+        bool isMeshToVoxel = (sourceCap.NativeGeometryKind == GeometryKind.PolygonMesh) &&
                              (targetCap.NativeGeometryKind == GeometryKind.VoxelGrid || targetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson);
 
-        bool isBedrockToMesh = sourceFormat == ModelFormatType.BedrockGeometry && targetFormat == ModelFormatType.Obj;
         bool isBedrockToVoxel = sourceFormat == ModelFormatType.BedrockGeometry && (targetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson);
 
-        if (isBedrockToMesh)
-        {
-            steps.Add(new ConversionStep(
-                Order: order++,
-                StepType: ConversionStepType.GeometryAdaptation,
-                Title: "Bake Bedrock Cuboid Hierarchy to Polygon Mesh",
-                Description: "Flatten bone pivots, rotations, inflate values, and locators into static SceneNode meshes.",
-                IsRequired: true));
-        }
-        else if (isBedrockToVoxel)
+        if (isBedrockToVoxel)
         {
             steps.Add(new ConversionStep(
                 Order: order++,

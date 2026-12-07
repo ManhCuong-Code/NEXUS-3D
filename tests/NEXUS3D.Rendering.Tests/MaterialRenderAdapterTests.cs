@@ -133,4 +133,33 @@ public sealed class MaterialRenderAdapterTests
             }
         }
     }
+
+
+    [Fact]
+    public void AdaptMaterial_FindsBedrockSkin_TwoLevelsUpInGrandparentTexturesEntity()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "nexus3d_mat_gp_" + Guid.NewGuid().ToString("N"));
+        string modelsEntityDir = Path.Combine(tempRoot, "models", "entity");
+        string texturesEntityDir = Path.Combine(tempRoot, "textures", "entity");
+        Directory.CreateDirectory(modelsEntityDir);
+        Directory.CreateDirectory(texturesEntityDir);
+
+        try
+        {
+            string skinFile = Path.Combine(texturesEntityDir, "guardian.png");
+            File.WriteAllBytes(skinFile, [137, 80, 78, 71, 13, 10, 26, 10]);
+
+            var mat = new MaterialData("geometry.guardian.v1");
+            var renderMat = _adapter.AdaptMaterial(mat, modelsEntityDir);
+
+            Assert.Equal(Path.GetFullPath(skinFile), renderMat.DiffuseTexturePath);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, true);
+            }
+        }
+    }
 }

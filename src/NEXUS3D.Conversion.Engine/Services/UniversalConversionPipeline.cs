@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using NEXUS3D.Conversion.Abstractions;
 using NEXUS3D.Conversion.Abstractions.Interfaces;
@@ -6,6 +7,7 @@ using NEXUS3D.Conversion.Abstractions.Models;
 using NEXUS3D.Domain.Coordinates;
 using NEXUS3D.Domain.Enums;
 using NEXUS3D.Domain.Meshes;
+using NEXUS3D.Domain.Rules;
 using NEXUS3D.Domain.Scene;
 using NEXUS3D.Domain.Voxels;
 using NEXUS3D.Formats.Abstractions;
@@ -70,22 +72,56 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
         CancellationToken cancellationToken = default)
     {
         Guard.NotNull(request);
-        var context = new ConversionContext(request, cancellationToken);
+
+        ModelFormatType effectiveSourceFormat = request.SourceFormat;
+        if (!string.IsNullOrWhiteSpace(request.SourceFilePath))
+        {
+            if (JsonModelFormatSniffer.IsPlainJsonExtension(request.SourceFilePath))
+            {
+                if (File.Exists(request.SourceFilePath) &&
+                    effectiveSourceFormat is ModelFormatType.VoxelJson or ModelFormatType.BedrockGeometry or ModelFormatType.Unknown)
+                {
+                    var sniffed = JsonModelFormatSniffer.DetectFromFile(request.SourceFilePath);
+                    if (sniffed is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                    {
+                        effectiveSourceFormat = sniffed;
+                    }
+                }
+            }
+            else if (effectiveSourceFormat == ModelFormatType.Unknown)
+            {
+                ModelFormatType detected = _formatRegistry is not null
+                    ? (_formatRegistry.ResolveByFilePath(request.SourceFilePath)?.FormatType ?? ModelFormatType.Unknown)
+                    : ConversionDomainRules.DetectFormatFromPath(request.SourceFilePath);
+                if (detected != ModelFormatType.Unknown)
+                {
+                    effectiveSourceFormat = detected;
+                }
+            }
+        }
+
+        var effectiveRequest = effectiveSourceFormat != request.SourceFormat
+            ? request with { SourceFormat = effectiveSourceFormat }
+            : request;
+
+        var context = new ConversionContext(effectiveRequest, cancellationToken);
         context.Stopwatch.Start();
 
         try
         {
             progress?.Report(0.05);
-            context.Log($"Initiating conversion: '{Path.GetFileName(request.SourceFilePath)}' ({request.SourceFormat}) -> '{Path.GetFileName(request.TargetFilePath)}' ({request.TargetFormat}).");
+            context.Log($"Initiating conversion: '{Path.GetFileName(effectiveRequest.SourceFilePath)}' ({effectiveRequest.SourceFormat}) -> '{Path.GetFileName(effectiveRequest.TargetFilePath)}' ({effectiveRequest.TargetFormat}).");
 
-            if (!File.Exists(request.SourceFilePath))
+            if (!File.Exists(effectiveRequest.SourceFilePath))
             {
-                return Fail(context, "CONV_ERR_SRC_MISSING", $"Source file '{request.SourceFilePath}' does not exist.");
+                return Fail(context, "CONV_ERR_SRC_MISSING", $"Source file '{effectiveRequest.SourceFilePath}' does not exist.");
             }
+
+            string fullSourcePath = Path.GetFullPath(effectiveRequest.SourceFilePath);
 
             // Step 1: Create Execution Plan
             progress?.Report(0.10);
-            var planResult = await _planner.CreatePlanAsync(request, null, cancellationToken).ConfigureAwait(false);
+            var planResult = await _planner.CreatePlanAsync(effectiveRequest, null, cancellationToken).ConfigureAwait(false);
             if (planResult.IsFailure || planResult.Value is null)
             {
                 return Fail(context, planResult.ErrorCode ?? "CONV_PLAN_ERR", planResult.ErrorMessage ?? "Planning failed.");
@@ -95,7 +131,7 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
             context.Log($"Plan generated: {context.Plan.StrategySummary}");
 
             // Loss policy guard
-            if (request.Options?.LossPolicy == LossActionPolicy.AbortOnAnyLoss && context.Plan.LossReport.HasLoss)
+            if (effectiveRequest.Options?.LossPolicy == LossActionPolicy.AbortOnAnyLoss && context.Plan.LossReport.HasLoss)
             {
                 return Fail(
                     context,
@@ -105,21 +141,66 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
 
             // Step 2: Parse source format into USM (Scene3D)
             progress?.Report(0.20);
-            IFormatParser parser = ResolveParser(request.SourceFormat, request.SourceFilePath);
+            IFormatParser parser = ResolveParser(effectiveRequest.SourceFormat, fullSourcePath);
             context.Log($"Decoding source stream with {parser.GetType().Name}...");
 
             await using var sourceStream = new FileStream(
-                request.SourceFilePath,
+                fullSourcePath,
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.Read,
                 bufferSize: 65536,
                 useAsync: true);
 
+            var parseOptions = new ParseOptions
+            {
+                StrictValidation = false,
+                PreserveUnknownData = true,
+                SourceFileName = fullSourcePath,
+                BaseDirectory = Path.GetDirectoryName(fullSourcePath)
+            };
+
+            await using var transcodedUtf8Stream =
+                effectiveRequest.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson ||
+                JsonModelFormatSniffer.IsPlainJsonExtension(fullSourcePath) ||
+                (parser is IModelFormatParser modelParser &&
+                 modelParser.SupportedFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                    ? await TryTranscodeUtf16BomToUtf8Async(sourceStream, parseOptions.MaxInputBytes, cancellationToken).ConfigureAwait(false)
+                    : null;
+            Stream effectiveSourceStream = transcodedUtf8Stream ?? (Stream)sourceStream;
+
             var parseResult = await parser.ParseToSceneAsync(
-                sourceStream,
-                new ParseOptions { StrictValidation = false, PreserveUnknownData = true },
+                effectiveSourceStream,
+                parseOptions,
                 cancellationToken).ConfigureAwait(false);
+
+            if ((parseResult.IsFailure || parseResult.Value is null) &&
+                JsonModelFormatSniffer.IsPlainJsonExtension(fullSourcePath) &&
+                effectiveRequest.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+            {
+                var alternateFormat = effectiveRequest.SourceFormat == ModelFormatType.BedrockGeometry
+                    ? ModelFormatType.VoxelJson
+                    : ModelFormatType.BedrockGeometry;
+                try
+                {
+                    var altParser = ResolveParser(alternateFormat, fullSourcePath);
+                    if (!ReferenceEquals(altParser, parser))
+                    {
+                        effectiveSourceStream.Position = 0;
+                        var altResult = await altParser.ParseToSceneAsync(effectiveSourceStream, parseOptions, cancellationToken).ConfigureAwait(false);
+                        if (altResult.IsSuccess && altResult.Value is not null)
+                        {
+                            parseResult = altResult;
+                            effectiveRequest = effectiveRequest with { SourceFormat = alternateFormat };
+                            context.Log($"Recovered plain .json parse using alternate format '{alternateFormat}'.");
+                        }
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // Alternate parser not registered; keep primary parse error
+                }
+            }
 
             if (parseResult.IsFailure || parseResult.Value is null)
             {
@@ -131,10 +212,12 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
             context.Log($"Successfully parsed into USM: Scene '{scene.Name}' ({scene.CalculateStatistics().NodeCount} nodes).");
 
             // Step 3: Coordinate Adaptation
-            if (context.Options.AdaptCoordinates)
+            bool blockPair = (effectiveRequest.SourceFormat, effectiveRequest.TargetFormat) is
+                (ModelFormatType.Schematic, ModelFormatType.BedrockGeometry) or (ModelFormatType.BedrockGeometry, ModelFormatType.Schematic);
+            if (context.Options.AdaptCoordinates && !blockPair)
             {
                 progress?.Report(0.35);
-                CoordinateSystem targetCoords = ResolveTargetCoordinates(request.TargetFormat);
+                CoordinateSystem targetCoords = ResolveTargetCoordinates(effectiveRequest.TargetFormat);
                 _coordinateConverter.AdaptCoordinates(
                     scene,
                     scene.Coordinates.CurrentSystem,
@@ -148,7 +231,7 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
 
             // Step 4: Geometry Adaptation
             progress?.Report(0.50);
-            await ExecuteGeometryAdaptationAsync(scene, request, context, cancellationToken).ConfigureAwait(false);
+            await ExecuteGeometryAdaptationAsync(scene, effectiveRequest, context, cancellationToken).ConfigureAwait(false);
 
             // Step 5: Triangulation (if enabled)
             if (context.Options.TriangulatePolygons)
@@ -162,7 +245,7 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
             if (context.Options.PreserveMaterials)
             {
                 progress?.Report(0.70);
-                var matResult = await _materialMapper.MapMaterialsAsync(scene, request, cancellationToken).ConfigureAwait(false);
+                var matResult = await _materialMapper.MapMaterialsAsync(scene, effectiveRequest, cancellationToken).ConfigureAwait(false);
                 if (matResult.IsFailure)
                 {
                     context.Warn($"Material mapping returned warning: {matResult.ErrorMessage}");
@@ -175,32 +258,46 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
 
             // Step 7: Data Loss Audit
             progress?.Report(0.80);
-            ConversionLossReport liveLossReport = _lossAnalyzer.AnalyzeLoss(scene, request.TargetFormat, context.Options);
+            ConversionLossReport liveLossReport = _lossAnalyzer.AnalyzeLoss(scene, effectiveRequest.TargetFormat, context.Options);
             context.Log($"Data loss audit complete: Severity {liveLossReport.OverallSeverity} ({liveLossReport.Items.Count} items).");
 
             // Step 8: Export to Target Format
             progress?.Report(0.90);
-            IFormatExporter exporter = ResolveExporter(request.TargetFormat, request.TargetFilePath);
+            IFormatExporter exporter = ResolveExporter(effectiveRequest.TargetFormat, effectiveRequest.TargetFilePath);
             context.Log($"Serializing target format using {exporter.GetType().Name}...");
 
-            string targetDir = Path.GetDirectoryName(Path.GetFullPath(request.TargetFilePath)) ?? Environment.CurrentDirectory;
+            string targetDir = Path.GetDirectoryName(Path.GetFullPath(effectiveRequest.TargetFilePath)) ?? Environment.CurrentDirectory;
             Directory.CreateDirectory(targetDir);
+
+            bool writesBlockAtlas = effectiveRequest.SourceFormat == ModelFormatType.Schematic &&
+                effectiveRequest.TargetFormat == ModelFormatType.BedrockGeometry &&
+                !effectiveRequest.TargetFilePath.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase);
+            var atlasPath = BedrockBlockRasterizer.TexturePath(effectiveRequest.TargetFilePath);
+            byte[]? newAtlas = null;
+            if (writesBlockAtlas)
+            {
+                var atlas = NEXUS3D.Formats.BedrockGeometry.Conversion.MinecraftBlockColors.Atlas();
+                if (!File.Exists(atlasPath)) newAtlas = atlas;
+                else if (new FileInfo(atlasPath).Length != atlas.Length ||
+                    !(await File.ReadAllBytesAsync(atlasPath, cancellationToken)).SequenceEqual(atlas))
+                    return Fail(context, "TEXTURE_EXISTS", $"Choose another output name to preserve the existing texture '{atlasPath}'.");
+            }
 
             long targetBytesWritten;
 
             // Handle Bedrock Resource Pack packaging (.mcpack archive)
-            if (request.TargetFormat == ModelFormatType.BedrockGeometry && request.TargetFilePath.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase))
+            if (effectiveRequest.TargetFormat == ModelFormatType.BedrockGeometry && effectiveRequest.TargetFilePath.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase))
             {
                 context.Log("Packaging Bedrock Resource Pack archive (.mcpack) with manifest.json, models, and textures...");
                 var packExporter = new NEXUS3D.Formats.BedrockGeometry.Exporting.BedrockResourcePackExporter();
-                await packExporter.ExportResourcePackAsync(scene, request.TargetFilePath, createMcPackZip: true, cancellationToken).ConfigureAwait(false);
-                targetBytesWritten = new FileInfo(request.TargetFilePath).Length;
+                await packExporter.ExportResourcePackAsync(scene, effectiveRequest.TargetFilePath, createMcPackZip: true, cancellationToken).ConfigureAwait(false);
+                targetBytesWritten = new FileInfo(effectiveRequest.TargetFilePath).Length;
                 context.Log($"Generated Bedrock Resource Pack: {targetBytesWritten:N0} bytes.");
             }
             else
             {
                 await using (var targetStream = new FileStream(
-                    request.TargetFilePath,
+                    effectiveRequest.TargetFilePath,
                     FileMode.Create,
                     FileAccess.ReadWrite,
                     FileShare.None,
@@ -218,13 +315,18 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
                         return Fail(context, exportReport.Error?.Code ?? "EXPORT_FAILED", exportReport.Error?.Message ?? "Export failed.");
                     }
 
+                    if (newAtlas != null)
+                    {
+                        await using var png = new FileStream(atlasPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        await png.WriteAsync(newAtlas, cancellationToken);
+                    }
                     targetBytesWritten = exportReport.BytesWritten > 0 ? exportReport.BytesWritten : targetStream.Length;
                 }
             }
 
             progress?.Report(1.0);
             context.Stopwatch.Stop();
-            long sourceBytes = new FileInfo(request.SourceFilePath).Length;
+            long sourceBytes = new FileInfo(fullSourcePath).Length;
 
             context.Log($"Conversion succeeded in {context.Stopwatch.ElapsedMilliseconds}ms. Output size: {targetBytesWritten} bytes.");
 
@@ -233,10 +335,10 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
                 IsSuccess: true,
                 ErrorMessage: null,
                 ErrorCode: null,
-                SourceFilePath: request.SourceFilePath,
-                TargetFilePath: request.TargetFilePath,
-                SourceFormat: request.SourceFormat,
-                TargetFormat: request.TargetFormat,
+                SourceFilePath: effectiveRequest.SourceFilePath,
+                TargetFilePath: effectiveRequest.TargetFilePath,
+                SourceFormat: effectiveRequest.SourceFormat,
+                TargetFormat: effectiveRequest.TargetFormat,
                 SourceSizeBytes: sourceBytes,
                 TargetSizeBytes: targetBytesWritten,
                 DurationMs: context.Stopwatch.ElapsedMilliseconds,
@@ -264,47 +366,8 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
         ConversionContext context,
         CancellationToken cancellationToken)
     {
-        // 1. Bedrock bones/cubes -> Static Mesh
-        if (request.SourceFormat == ModelFormatType.BedrockGeometry && request.TargetFormat == ModelFormatType.Obj)
-        {
-            var bakeResult = _bedrockCubeConverter.ConvertBedrockCubesToMesh(scene, new BedrockCubeToMeshOptions
-            {
-                BakeTransforms = context.Options.BakeBedrockBonesToMesh
-            });
-
-            if (bakeResult.IsSuccess && bakeResult.Value is not null)
-            {
-                var sceneObj = new SceneObject("StaticMesh");
-                sceneObj.Meshes.Add(bakeResult.Value);
-                var staticNode = new SceneNode("BakedBedrockGeometry", sceneObj);
-                scene.Graph.AddNode(scene.Graph.Root, staticNode);
-                context.Log($"Baked Bedrock bones into static mesh '{bakeResult.Value.Name}' ({bakeResult.Value.Faces.Count} faces).");
-            }
-        }
-
-        // 2. Voxel -> Mesh
-        if (request.TargetFormat == ModelFormatType.Obj)
-        {
-            foreach (var node in scene.Graph.Traverse().ToList())
-            {
-                if (node.Object is not { } obj || obj.VoxelGrids.Count == 0) continue;
-
-                foreach (var grid in obj.VoxelGrids.ToList())
-                {
-                    var meshResult = _voxelToMeshConverter.ConvertVoxelGridToMesh(grid, new VoxelToMeshOptions(
-                        Algorithm: context.Options.MeshingMode,
-                        BlockSize: context.Options.TargetVoxelSize));
-
-                    if (meshResult.IsSuccess && meshResult.Value is not null)
-                    {
-                        obj.Meshes.Add(meshResult.Value);
-                        context.Log($"Meshed VoxelGrid '{grid.Name}' into MeshData ({meshResult.Value.Faces.Count} faces) via {context.Options.MeshingMode}.");
-                    }
-                }
-
-                obj.VoxelGrids.Clear();
-            }
-        }
+        if (request.SourceFormat == ModelFormatType.BedrockGeometry && request.TargetFormat == ModelFormatType.Schematic)
+            BedrockBlockRasterizer.Fill(scene, request.SourceFilePath, context.Options.TargetVoxelSize / context.Options.ScaleFactor, cancellationToken);
 
         // 3. Mesh -> Voxel
         if (request.TargetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson)
@@ -347,35 +410,104 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
         }
     }
 
+    private static readonly char[] IdentifierSeparators = [':', '/', '-', '_', '.'];
+
+    private static async Task<MemoryStream?> TryTranscodeUtf16BomToUtf8Async(
+        Stream stream,
+        long maxInputBytes,
+        CancellationToken cancellationToken)
+    {
+        if (!stream.CanSeek)
+        {
+            return null;
+        }
+
+        long initialPosition = stream.Position;
+        byte[] header = new byte[4];
+        int headerRead = 0;
+        while (headerRead < header.Length)
+        {
+            int n = await stream.ReadAsync(header.AsMemory(headerRead, header.Length - headerRead), cancellationToken).ConfigureAwait(false);
+            if (n <= 0)
+            {
+                break;
+            }
+            headerRead += n;
+        }
+
+        bool isUtf16Le = headerRead >= 2 &&
+                         header[0] == 0xFF &&
+                         header[1] == 0xFE &&
+                         !(headerRead >= 4 && header[2] == 0x00 && header[3] == 0x00);
+        bool isUtf16Be = headerRead >= 2 &&
+                         header[0] == 0xFE &&
+                         header[1] == 0xFF;
+
+        if (!isUtf16Le && !isUtf16Be)
+        {
+            stream.Position = initialPosition;
+            return null;
+        }
+
+        Encoding sourceEncoding = isUtf16Le ? Encoding.Unicode : Encoding.BigEndianUnicode;
+        stream.Position = initialPosition + 2;
+
+        long limit = maxInputBytes > 0 ? maxInputBytes : ParseOptions.Default.MaxInputBytes;
+        using var utf16Buffer = new MemoryStream();
+        byte[] buffer = new byte[65536];
+        long totalRead = 0;
+        while (true)
+        {
+            int toRead = (int)Math.Min(buffer.Length, limit - totalRead + 1);
+            int read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            totalRead += read;
+            if (totalRead > limit)
+            {
+                throw new InvalidDataException($"JSON stream exceeds maximum allowed size ({limit} bytes).");
+            }
+
+            await utf16Buffer.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        string decoded = sourceEncoding.GetString(utf16Buffer.GetBuffer(), 0, (int)utf16Buffer.Length);
+        byte[] utf8Bytes = Encoding.UTF8.GetBytes(decoded);
+        return new MemoryStream(utf8Bytes, writable: false);
+    }
+
     private IFormatParser ResolveParser(ModelFormatType formatType, string filePath)
     {
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        IFormatDescriptor? descriptor = _formatRegistry?.ResolveByFilePath(filePath);
+        ModelFormatType effectiveFormat = formatType == ModelFormatType.Unknown &&
+                                          descriptor is not null &&
+                                          descriptor.FormatType is not ModelFormatType.Custom and not ModelFormatType.Unknown
+            ? descriptor.FormatType
+            : formatType;
 
         // 1. Check built-in parsers for known built-in formats
-        if (formatType != ModelFormatType.Custom && formatType != ModelFormatType.Unknown)
+        if (effectiveFormat is not ModelFormatType.Custom and not ModelFormatType.Unknown)
         {
             foreach (var parser in _parsers)
             {
-                if (formatType == ModelFormatType.Schematic &&
+                if (effectiveFormat == ModelFormatType.Schematic &&
                     (parser.FormatIdentifier.Contains("sponge", StringComparison.OrdinalIgnoreCase) ||
                      parser.FormatIdentifier.Contains("schematic", StringComparison.OrdinalIgnoreCase)))
                 {
                     return parser;
                 }
 
-                if (formatType == ModelFormatType.Obj &&
-                    parser.FormatIdentifier.Contains("obj", StringComparison.OrdinalIgnoreCase))
-                {
-                    return parser;
-                }
-
-                if (formatType == ModelFormatType.VoxelJson &&
+                if (effectiveFormat == ModelFormatType.VoxelJson &&
                     parser.FormatIdentifier.Contains("voxel", StringComparison.OrdinalIgnoreCase))
                 {
                     return parser;
                 }
 
-                if (formatType == ModelFormatType.BedrockGeometry &&
+                if (effectiveFormat == ModelFormatType.BedrockGeometry &&
                     parser.FormatIdentifier.Contains("bedrock", StringComparison.OrdinalIgnoreCase))
                 {
                     return parser;
@@ -383,33 +515,43 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
             }
         }
 
-        // 2. Check dynamic/plugin-provided parsers
-        if (_dynamicFormatProvider is not null)
+        bool excludeBuiltInNonCustom = effectiveFormat is ModelFormatType.Custom or ModelFormatType.Unknown ||
+                                       descriptor?.FormatType is ModelFormatType.Custom or ModelFormatType.Unknown;
+
+        var allParsers = GetAllParsers().ToList();
+        IReadOnlyList<IFormatParser> candidates = excludeBuiltInNonCustom
+            ? allParsers.Where(p => p is not IModelFormatParser mp || mp.SupportedFormat is ModelFormatType.Custom or ModelFormatType.Unknown).ToList()
+            : allParsers;
+
+        if (descriptor is not null)
         {
-            foreach (var dynamicParser in _dynamicFormatProvider.GetParsers())
-            {
-                if (MatchesFormat(dynamicParser.FormatIdentifier, ext, formatType))
-                {
-                    return dynamicParser;
-                }
-            }
+            var matched = MatchByDescriptor(
+                candidates,
+                p => p.FormatIdentifier,
+                descriptor,
+                allowFormatNameFallback: !excludeBuiltInNonCustom);
+            if (matched is not null) return matched;
         }
 
-        // 3. Fallback: match by identifier substring among all registered parsers
-        var fallback = _parsers.FirstOrDefault(p => MatchesFormat(p.FormatIdentifier, ext, formatType));
-        if (fallback is not null) return fallback;
-
-        // 4. Check IFormatRegistry descriptor
-        if (_formatRegistry is not null)
+        // Fallback when descriptor is unavailable or unmatched: priority match on extension among filtered candidates
+        string cleanExt = ext.TrimStart('.');
+        if (!string.IsNullOrEmpty(cleanExt))
         {
-            var descriptor = _formatRegistry.ResolveByFilePath(filePath);
-            if (descriptor is not null)
-            {
-                var candidate = GetAllParsers().FirstOrDefault(p =>
-                    p.FormatIdentifier.Contains(descriptor.ShortCode, StringComparison.OrdinalIgnoreCase) ||
-                    p.FormatIdentifier.Contains(descriptor.PrimaryExtension.TrimStart('.'), StringComparison.OrdinalIgnoreCase));
-                if (candidate is not null) return candidate;
-            }
+            var exactExt = candidates.FirstOrDefault(p => p.FormatIdentifier.Equals(cleanExt, StringComparison.OrdinalIgnoreCase));
+            if (exactExt is not null) return exactExt;
+
+            var tokenExt = candidates.FirstOrDefault(p => TokenizeIdentifier(p.FormatIdentifier).Contains(cleanExt, StringComparer.OrdinalIgnoreCase));
+            if (tokenExt is not null) return tokenExt;
+
+            var containsExt = candidates.FirstOrDefault(p => p.FormatIdentifier.Contains(cleanExt, StringComparison.OrdinalIgnoreCase));
+            if (containsExt is not null) return containsExt;
+        }
+
+        if (!excludeBuiltInNonCustom)
+        {
+            string fmtName = effectiveFormat.ToString();
+            var fmtMatch = candidates.FirstOrDefault(p => p.FormatIdentifier.Contains(fmtName, StringComparison.OrdinalIgnoreCase));
+            if (fmtMatch is not null) return fmtMatch;
         }
 
         throw new InvalidOperationException($"No registered IFormatParser found for format '{formatType}' or extension '{ext}'.");
@@ -418,13 +560,19 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
     private IFormatExporter ResolveExporter(ModelFormatType formatType, string filePath)
     {
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        IFormatDescriptor? descriptor = _formatRegistry?.ResolveByFilePath(filePath);
+        ModelFormatType effectiveFormat = formatType == ModelFormatType.Unknown &&
+                                          descriptor is not null &&
+                                          descriptor.FormatType is not ModelFormatType.Custom and not ModelFormatType.Unknown
+            ? descriptor.FormatType
+            : formatType;
 
         // 1. Check built-in exporters for known built-in formats
-        if (formatType != ModelFormatType.Custom && formatType != ModelFormatType.Unknown)
+        if (effectiveFormat is not ModelFormatType.Custom and not ModelFormatType.Unknown)
         {
             foreach (var exporter in _exporters)
             {
-                if (formatType == ModelFormatType.Schematic &&
+                if (effectiveFormat == ModelFormatType.Schematic &&
                     (exporter.FormatIdentifier.Contains("sponge", StringComparison.OrdinalIgnoreCase) ||
                      exporter.FormatIdentifier.Contains("schematic", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -442,19 +590,13 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
                     return exporter;
                 }
 
-                if (formatType == ModelFormatType.Obj &&
-                    exporter.FormatIdentifier.Contains("obj", StringComparison.OrdinalIgnoreCase))
-                {
-                    return exporter;
-                }
-
-                if (formatType == ModelFormatType.VoxelJson &&
+                if (effectiveFormat == ModelFormatType.VoxelJson &&
                     exporter.FormatIdentifier.Contains("voxel", StringComparison.OrdinalIgnoreCase))
                 {
                     return exporter;
                 }
 
-                if (formatType == ModelFormatType.BedrockGeometry &&
+                if (effectiveFormat == ModelFormatType.BedrockGeometry &&
                     exporter.FormatIdentifier.Contains("bedrock", StringComparison.OrdinalIgnoreCase))
                 {
                     return exporter;
@@ -462,45 +604,114 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
             }
         }
 
-        // 2. Check dynamic/plugin-provided exporters
-        if (_dynamicFormatProvider is not null)
+        bool excludeBuiltInNonCustom = effectiveFormat is ModelFormatType.Custom or ModelFormatType.Unknown ||
+                                       descriptor?.FormatType is ModelFormatType.Custom or ModelFormatType.Unknown;
+
+        var allExporters = GetAllExporters().ToList();
+        IReadOnlyList<IFormatExporter> candidates = excludeBuiltInNonCustom
+            ? allExporters.Where(e => e is not IModelFormatExporter me || me.TargetFormat is ModelFormatType.Custom or ModelFormatType.Unknown).ToList()
+            : allExporters;
+
+        if (descriptor is not null)
         {
-            foreach (var dynamicExporter in _dynamicFormatProvider.GetExporters())
-            {
-                if (MatchesFormat(dynamicExporter.FormatIdentifier, ext, formatType))
-                {
-                    return dynamicExporter;
-                }
-            }
+            var matched = MatchByDescriptor(
+                candidates,
+                e => e.FormatIdentifier,
+                descriptor,
+                allowFormatNameFallback: !excludeBuiltInNonCustom);
+            if (matched is not null) return matched;
         }
 
-        // 3. Fallback: match by identifier substring among all registered exporters
-        var fallback = _exporters.FirstOrDefault(e => MatchesFormat(e.FormatIdentifier, ext, formatType));
-        if (fallback is not null) return fallback;
-
-        // 4. Check IFormatRegistry descriptor
-        if (_formatRegistry is not null)
+        // Fallback when descriptor is unavailable or unmatched: priority match on extension among filtered candidates
+        string cleanExt = ext.TrimStart('.');
+        if (!string.IsNullOrEmpty(cleanExt))
         {
-            var descriptor = _formatRegistry.ResolveByFilePath(filePath);
-            if (descriptor is not null)
-            {
-                var candidate = GetAllExporters().FirstOrDefault(e =>
-                    e.FormatIdentifier.Contains(descriptor.ShortCode, StringComparison.OrdinalIgnoreCase) ||
-                    e.FormatIdentifier.Contains(descriptor.PrimaryExtension.TrimStart('.'), StringComparison.OrdinalIgnoreCase));
-                if (candidate is not null) return candidate;
-            }
+            var exactExt = candidates.FirstOrDefault(e => e.FormatIdentifier.Equals(cleanExt, StringComparison.OrdinalIgnoreCase));
+            if (exactExt is not null) return exactExt;
+
+            var tokenExt = candidates.FirstOrDefault(e => TokenizeIdentifier(e.FormatIdentifier).Contains(cleanExt, StringComparer.OrdinalIgnoreCase));
+            if (tokenExt is not null) return tokenExt;
+
+            var containsExt = candidates.FirstOrDefault(e => e.FormatIdentifier.Contains(cleanExt, StringComparison.OrdinalIgnoreCase));
+            if (containsExt is not null) return containsExt;
+        }
+
+        if (!excludeBuiltInNonCustom)
+        {
+            string fmtName = effectiveFormat.ToString();
+            var fmtMatch = candidates.FirstOrDefault(e => e.FormatIdentifier.Contains(fmtName, StringComparison.OrdinalIgnoreCase));
+            if (fmtMatch is not null) return fmtMatch;
         }
 
         throw new InvalidOperationException($"No registered IFormatExporter found for format '{formatType}' or extension '{ext}'.");
     }
 
-    private static bool MatchesFormat(string formatIdentifier, string ext, ModelFormatType formatType)
+    private static T? MatchByDescriptor<T>(
+        IReadOnlyList<T> candidates,
+        Func<T, string> getIdentifier,
+        IFormatDescriptor descriptor,
+        bool allowFormatNameFallback)
+        where T : class
     {
-        string cleanExt = ext.TrimStart('.');
-        return (!string.IsNullOrEmpty(cleanExt) && formatIdentifier.Contains(cleanExt, StringComparison.OrdinalIgnoreCase)) ||
-               (formatType != ModelFormatType.Custom && formatType != ModelFormatType.Unknown &&
-                formatIdentifier.Contains(formatType.ToString(), StringComparison.OrdinalIgnoreCase));
+        string? shortCode = string.IsNullOrWhiteSpace(descriptor.ShortCode) ? null : descriptor.ShortCode.Trim();
+        string primaryExtNoDot = descriptor.PrimaryExtension.TrimStart('.');
+        var cleanExtensions = descriptor.SupportedExtensions
+            .Select(e => e.Trim().TrimStart('.'))
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // 1. Exact ShortCode match
+        if (shortCode is not null)
+        {
+            var exactShortCode = candidates.FirstOrDefault(c =>
+                getIdentifier(c).Equals(shortCode, StringComparison.OrdinalIgnoreCase));
+            if (exactShortCode is not null) return exactShortCode;
+        }
+
+        // 2. Exact delimited token match on FormatIdentifier matching ShortCode or PrimaryExtension
+        var tokenMatch = candidates.FirstOrDefault(c =>
+        {
+            var tokens = TokenizeIdentifier(getIdentifier(c));
+            return (shortCode is not null && tokens.Contains(shortCode, StringComparer.OrdinalIgnoreCase)) ||
+                   (!string.IsNullOrEmpty(primaryExtNoDot) && tokens.Contains(primaryExtNoDot, StringComparer.OrdinalIgnoreCase));
+        });
+        if (tokenMatch is not null) return tokenMatch;
+
+        // 3. Exact PrimaryExtension or SupportedExtensions clean token match
+        var extTokenMatch = candidates.FirstOrDefault(c =>
+        {
+            string id = getIdentifier(c);
+            if (!string.IsNullOrEmpty(primaryExtNoDot) &&
+                id.Equals(primaryExtNoDot, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (cleanExtensions.Count == 0) return false;
+            var tokens = TokenizeIdentifier(id);
+            return cleanExtensions.Any(clean =>
+                id.Equals(clean, StringComparison.OrdinalIgnoreCase) ||
+                tokens.Contains(clean, StringComparer.OrdinalIgnoreCase));
+        });
+        if (extTokenMatch is not null) return extTokenMatch;
+
+        // 4. Final substring fallback among filtered candidates
+        string? formatName = allowFormatNameFallback ? descriptor.FormatType.ToString() : null;
+        return candidates.FirstOrDefault(c =>
+        {
+            string id = getIdentifier(c);
+            return (shortCode is not null && id.Contains(shortCode, StringComparison.OrdinalIgnoreCase)) ||
+                   (!string.IsNullOrEmpty(formatName) && id.Contains(formatName, StringComparison.OrdinalIgnoreCase)) ||
+                   (!string.IsNullOrEmpty(primaryExtNoDot) && id.Contains(primaryExtNoDot, StringComparison.OrdinalIgnoreCase)) ||
+                   cleanExtensions.Any(clean => id.Contains(clean, StringComparison.OrdinalIgnoreCase));
+        });
     }
+
+    private static string[] TokenizeIdentifier(string? identifier) =>
+        string.IsNullOrWhiteSpace(identifier)
+            ? []
+            : identifier.Split(IdentifierSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private IEnumerable<IFormatParser> GetAllParsers() =>
         _dynamicFormatProvider is not null ? _parsers.Concat(_dynamicFormatProvider.GetParsers()) : _parsers;
@@ -510,7 +721,6 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
 
     private static CoordinateSystem ResolveTargetCoordinates(ModelFormatType format) => format switch
     {
-        ModelFormatType.Obj => CoordinateSystem.WavefrontObjDefault,
         ModelFormatType.BedrockGeometry => CoordinateSystem.BedrockDefault,
         _ => CoordinateSystem.DefaultUsm
     };

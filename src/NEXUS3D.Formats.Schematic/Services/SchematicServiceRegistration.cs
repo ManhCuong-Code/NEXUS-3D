@@ -53,10 +53,12 @@ public static class SchematicServiceRegistration
 
         services.AddSingleton<ISchematicReader, SchematicFormatParser>();
         services.AddSingleton<ISchematicParser>(sp => sp.GetRequiredService<ISchematicReader>());
+        services.AddSingleton<IModelFormatParser>(sp => sp.GetRequiredService<ISchematicReader>());
         services.AddSingleton<IFormatParser>(sp => sp.GetRequiredService<ISchematicReader>());
 
         services.AddSingleton<ISchematicWriter, SchematicFormatExporter>();
         services.AddSingleton<ISchematicExporter>(sp => sp.GetRequiredService<ISchematicWriter>());
+        services.AddSingleton<IModelFormatExporter>(sp => sp.GetRequiredService<ISchematicWriter>());
         services.AddSingleton<IFormatExporter>(sp => sp.GetRequiredService<ISchematicWriter>());
 
         return services;

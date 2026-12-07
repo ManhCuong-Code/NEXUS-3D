@@ -126,19 +126,6 @@ public sealed class FormatCapabilityRegistry : IFormatCapabilityRegistry
                 RemediationAdvice: "Fine geometric details smaller than the voxel resolution will be quantized."));
         }
 
-        // Bedrock Cuboid -> Mesh
-        if (hasCuboids && targetCap.FormatType == ModelFormatType.Obj)
-        {
-            report.Items.Add(new ConversionLossItem(
-                FeatureName: "Cuboid Element Hierarchy",
-                Severity: LossSeverity.Approximated,
-                Category: "Geometry",
-                Description: "Bones and cuboid elements will be flattened into unified polygon meshes.",
-                SourceRepresentation: "Bedrock Bone-Cuboid Hierarchy",
-                TargetRepresentation: "Static Wavefront OBJ Meshes",
-                RemediationAdvice: "Cube origins, sizes, and inflates are baked directly into vertex positions."));
-        }
-
         // Bedrock Cuboid -> Voxel
         if (hasCuboids && (targetCap.FormatType is ModelFormatType.Schematic or ModelFormatType.VoxelJson))
         {
@@ -196,7 +183,7 @@ public sealed class FormatCapabilityRegistry : IFormatCapabilityRegistry
                 Category: "Material",
                 Description: "PBR Metallic-Roughness properties converted to legacy Phong Diffuse/Specular model.",
                 SourceRepresentation: "PBR MetallicRoughness",
-                TargetRepresentation: "Phong Diffuse/Specular (MTL)",
+                TargetRepresentation: "Phong Diffuse/Specular",
                 RemediationAdvice: "BaseColor is mapped to diffuse reflectance; roughness is approximated to specular exponent."));
         }
 

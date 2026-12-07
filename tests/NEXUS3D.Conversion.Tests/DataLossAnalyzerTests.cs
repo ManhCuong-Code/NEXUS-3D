@@ -28,7 +28,7 @@ public sealed class DataLossAnalyzerTests
         skeleton.Bones.Add(new BoneData("Root"));
         scene.Skeletons.Add(skeleton);
 
-        var report = _analyzer.AnalyzeLoss(scene, ModelFormatType.Obj);
+        var report = _analyzer.AnalyzeLoss(scene, ModelFormatType.Schematic);
 
         Assert.True(report.HasLoss);
         Assert.Contains(report.Items, item => item.Category == "Rigging" && item.Severity == LossSeverity.Unmapped);
@@ -37,7 +37,7 @@ public sealed class DataLossAnalyzerTests
     [Fact]
     public void AnalyzeLoss_IdenticalFormat_ReportsSupported()
     {
-        var report = _capabilityRegistry.EvaluateLoss(ModelFormatType.Obj, ModelFormatType.Obj);
+        var report = _capabilityRegistry.EvaluateLoss(ModelFormatType.Schematic, ModelFormatType.Schematic);
 
         Assert.False(report.HasLoss);
         Assert.Equal(LossSeverity.Supported, report.OverallSeverity);

@@ -22,20 +22,6 @@ public static class FormatFeatureMatrix
             FileExtensions: [".schem", ".schematic"]
         ),
 
-        [ModelFormatType.Obj] = new FormatCapabilityDescriptor(
-            FormatType: ModelFormatType.Obj,
-            DisplayName: "Wavefront OBJ & MTL",
-            SupportedFeatures: FormatFeature.PolygonMesh |
-                               FormatFeature.DiffuseTextures |
-                               FormatFeature.PerFaceUv |
-                               FormatFeature.MultiMaterials |
-                               FormatFeature.SmoothingGroups |
-                               FormatFeature.VertexColors,
-            NativeGeometryKind: GeometryKind.PolygonMesh,
-            SupportsLosslessRoundTripWithSelf: true,
-            FileExtensions: [".obj", ".mtl"]
-        ),
-
         [ModelFormatType.VoxelJson] = new FormatCapabilityDescriptor(
             FormatType: ModelFormatType.VoxelJson,
             DisplayName: "Voxel JSON (Nexus v1, Sparse, Block Cuboids)",

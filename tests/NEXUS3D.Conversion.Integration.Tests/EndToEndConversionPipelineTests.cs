@@ -8,7 +8,6 @@ using NEXUS3D.Conversion.Batch.DependencyInjection;
 using NEXUS3D.Conversion.Engine.DependencyInjection;
 using NEXUS3D.Domain.Enums;
 using NEXUS3D.Formats.BedrockGeometry.Services;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Formats.Schematic.Services;
 using NEXUS3D.Formats.VoxelJson.Services;
 using Xunit;
@@ -33,7 +32,6 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
         services.AddLogging(builder => builder.AddProvider(NullLoggerProvider.Instance));
 
         // Format services (Parsers & Exporters)
-        services.AddObjFormatServices();
         services.AddVoxelJsonFormatServices();
         services.AddBedrockGeometryFormatServices();
         services.AddSchematicFormatServices();
@@ -85,82 +83,6 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
     }
 
     [Fact]
-    public async Task Convert_VoxelJson_To_Obj_Succeeds_AndGeneratesMesh()
-    {
-        string sourceFile = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "voxel_nexus_v1.json"));
-        string targetFile = Path.Combine(_tempDirectory, "output_voxel_mesh.obj");
-
-        var request = new ConversionRequest(
-            SourceFilePath: sourceFile,
-            TargetFilePath: targetFile,
-            SourceFormat: ModelFormatType.VoxelJson,
-            TargetFormat: ModelFormatType.Obj,
-            Options: new ConversionOptions
-            {
-                MeshingMode = MeshingAlgorithm.GreedyMeshing
-            });
-
-        ConversionResult result = await _pipeline.ExecuteAsync(request);
-
-        Assert.True(result.IsSuccess, result.ErrorMessage);
-        Assert.True(File.Exists(targetFile), "Target OBJ file was not created.");
-        Assert.True(new FileInfo(targetFile).Length > 0, "Target OBJ file is empty.");
-        Assert.Equal(ModelFormatType.VoxelJson, result.SourceFormat);
-        Assert.Equal(ModelFormatType.Obj, result.TargetFormat);
-    }
-
-    [Fact]
-    public async Task Convert_Obj_To_VoxelJson_Succeeds_AndGeneratesVoxels()
-    {
-        string sourceFile = GetFixturePath(Path.Combine("tests", "Fixtures", "Obj", "TexturedCube.obj"));
-        string targetFile = Path.Combine(_tempDirectory, "output_cube_voxels.voxel.json");
-
-        var request = new ConversionRequest(
-            SourceFilePath: sourceFile,
-            TargetFilePath: targetFile,
-            SourceFormat: ModelFormatType.Obj,
-            TargetFormat: ModelFormatType.VoxelJson,
-            Options: new ConversionOptions
-            {
-                TargetVoxelSize = 0.5,
-                VoxelizationMode = VoxelizationMode.SurfaceOnly
-            });
-
-        ConversionResult result = await _pipeline.ExecuteAsync(request);
-
-        Assert.True(result.IsSuccess, result.ErrorMessage);
-        Assert.True(File.Exists(targetFile), "Target Voxel JSON file was not created.");
-        Assert.True(new FileInfo(targetFile).Length > 0, "Target Voxel JSON file is empty.");
-    }
-
-    [Fact]
-    public async Task Convert_BedrockGeometry_To_Obj_BakesCubesIntoMesh()
-    {
-        string sourceFile = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "bedrock_1_16_0_guardian.geo.json"));
-        string targetFile = Path.Combine(_tempDirectory, "output_guardian.obj");
-
-        var request = new ConversionRequest(
-            SourceFilePath: sourceFile,
-            TargetFilePath: targetFile,
-            SourceFormat: ModelFormatType.BedrockGeometry,
-            TargetFormat: ModelFormatType.Obj,
-            Options: new ConversionOptions
-            {
-                BakeBedrockBonesToMesh = true
-            });
-
-        ConversionResult result = await _pipeline.ExecuteAsync(request);
-
-        Assert.True(result.IsSuccess, result.ErrorMessage);
-        Assert.True(File.Exists(targetFile), "Target OBJ file was not created.");
-        Assert.True(new FileInfo(targetFile).Length > 0, "Target OBJ file is empty.");
-
-        string objText = await File.ReadAllTextAsync(targetFile);
-        Assert.Contains("v ", objText);
-        Assert.Contains("f ", objText);
-    }
-
-    [Fact]
     public async Task Convert_VoxelJson_To_Schematic_Succeeds()
     {
         string sourceFile = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "voxel_cuboid_lantern.json"));
@@ -185,21 +107,19 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
         string file1 = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "voxel_nexus_v1.json"));
         string file2 = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "voxel_cuboid_lantern.json"));
         string file3 = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "bedrock_1_16_0_guardian.geo.json"));
-        string file4 = GetFixturePath(Path.Combine("tests", "Fixtures", "Obj", "TexturedCube.obj"));
 
         var jobs = new List<ConversionRequest>
         {
-            new(file1, Path.Combine(_tempDirectory, "batch_1.obj"), ModelFormatType.VoxelJson, ModelFormatType.Obj),
+            new(file1, Path.Combine(_tempDirectory, "batch_1.geo.json"), ModelFormatType.VoxelJson, ModelFormatType.BedrockGeometry),
             new(file2, Path.Combine(_tempDirectory, "batch_2.schem"), ModelFormatType.VoxelJson, ModelFormatType.Schematic),
-            new(file3, Path.Combine(_tempDirectory, "batch_3.obj"), ModelFormatType.BedrockGeometry, ModelFormatType.Obj),
-            new(file4, Path.Combine(_tempDirectory, "batch_4.voxel.json"), ModelFormatType.Obj, ModelFormatType.VoxelJson)
+            new(file3, Path.Combine(_tempDirectory, "batch_3.schem"), ModelFormatType.BedrockGeometry, ModelFormatType.Schematic),
         };
 
         var batchRequest = new BatchConversionRequest(jobs, MaxConcurrency: 2, ContinueOnError: true);
         BatchConversionResult batchResult = await _batchService.ConvertBatchAsync(batchRequest);
 
-        Assert.Equal(4, batchResult.TotalJobs);
-        Assert.Equal(4, batchResult.SucceededJobs);
+        Assert.Equal(3, batchResult.TotalJobs);
+        Assert.All(batchResult.Results, result => Assert.True(result.IsSuccess, result.ErrorMessage));
         Assert.Equal(0, batchResult.FailedJobs);
         Assert.True(batchResult.TotalDurationMs >= 0);
     }

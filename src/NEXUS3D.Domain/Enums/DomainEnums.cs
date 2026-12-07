@@ -7,7 +7,6 @@ public enum ModelFormatType
 {
     Unknown = 0,
     Schematic = 1,
-    Obj = 2,
     VoxelJson = 3,
     BedrockGeometry = 4,
     Custom = 99

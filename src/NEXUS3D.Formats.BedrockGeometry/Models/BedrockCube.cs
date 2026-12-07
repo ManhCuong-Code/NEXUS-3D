@@ -39,6 +39,38 @@ public sealed class BedrockCube
         Size.Y >= 0.0 &&
         Size.Z >= 0.0;
 
+    public bool HasValidPivot => !Pivot.HasValue || Pivot.Value.IsFinite();
+
+    public bool HasValidRotation => !Rotation.HasValue || Rotation.Value.IsFinite();
+
+    public bool HasValidInflate => !Inflate.HasValue || double.IsFinite(Inflate.Value);
+
+    public bool HasValidUv => Uv is null || Uv.HasValidValues;
+
+    public bool IsValidForConversion(BedrockBone? owningBone = null) =>
+        HasValidOrigin &&
+        HasValidSize &&
+        HasValidPivot &&
+        HasValidRotation &&
+        HasValidInflate &&
+        !(!Inflate.HasValue && owningBone?.Inflate is double boneInflate && !double.IsFinite(boneInflate)) &&
+        HasValidUv;
+
+    public IReadOnlyList<string> GetInvalidFields(BedrockBone? owningBone = null)
+    {
+        var invalid = new List<string>();
+        if (!HasValidOrigin) invalid.Add("origin");
+        if (!HasValidSize) invalid.Add("size");
+        if (!HasValidPivot) invalid.Add("pivot");
+        if (!HasValidRotation) invalid.Add("rotation");
+        if (!HasValidInflate || (!Inflate.HasValue && owningBone?.Inflate is double boneInflate && !double.IsFinite(boneInflate)))
+        {
+            invalid.Add("inflate");
+        }
+        if (!HasValidUv) invalid.Add("uv");
+        return invalid;
+    }
+
     public BedrockCube DeepClone() => new()
     {
         Origin = Origin,

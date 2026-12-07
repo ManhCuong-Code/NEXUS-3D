@@ -69,7 +69,7 @@ public sealed class Vertex : IDeepCloneable<Vertex>
 
 /// <summary>
 /// Represents an independent index tuple (<c>PositionIndex</c>, <c>TexCoordIndex</c>, <c>NormalIndex</c>)
-/// for a single corner of a polygon <see cref="Face"/> when preserved from formats with decoupled attribute indexing (such as Wavefront OBJ).
+/// for a single corner of a polygon <see cref="Face"/> when preserved from formats with decoupled attribute indexing.
 /// </summary>
 public readonly record struct FaceCorner(
     int PositionIndex,

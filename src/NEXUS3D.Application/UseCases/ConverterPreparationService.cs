@@ -44,7 +44,8 @@ public sealed class ConverterPreparationService : IConverterPreparationService
         try
         {
             var profiles = await _profileRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
-            return OperationResult<IReadOnlyList<ConversionProfile>>.Success(profiles);
+            return OperationResult<IReadOnlyList<ConversionProfile>>.Success(profiles.Where(p =>
+                Enum.IsDefined(p.SourceFormat) && Enum.IsDefined(p.TargetFormat)).ToArray());
         }
         catch (Exception ex)
         {
@@ -123,7 +124,7 @@ public sealed class ConverterPreparationService : IConverterPreparationService
             }
 
             IFormatDescriptor? targetDescriptor = _formatRegistry.GetByFormatType(request.TargetFormat);
-            string targetExtension = targetDescriptor?.PrimaryExtension ?? ".obj";
+            string targetExtension = targetDescriptor?.PrimaryExtension ?? ".schem";
             string baseFileName = Path.GetFileNameWithoutExtension(request.SourceFilePath);
             if (baseFileName.EndsWith(".geo", StringComparison.OrdinalIgnoreCase) ||
                 baseFileName.EndsWith(".voxel", StringComparison.OrdinalIgnoreCase))

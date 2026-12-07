@@ -39,12 +39,12 @@ public sealed class CliArgumentParserTests
     [Fact]
     public void Parse_ConvertCommand_ValidOptions_ShouldPopulateFields()
     {
-        string[] args = ["convert", "-i", "cube.obj", "-o", "cube.schem", "--scale", "2.5", "--voxelize", "--overwrite"];
+        string[] args = ["convert", "-i", "cube.schem", "-o", "cube.schem", "--scale", "2.5", "--voxelize", "--overwrite"];
         var result = CliArgumentParser.Parse(args);
 
         Assert.Equal(CliCommandType.Convert, result.Command);
         Assert.Null(result.ParseError);
-        Assert.Equal("cube.obj", result.InputPath);
+        Assert.Equal("cube.schem", result.InputPath);
         Assert.Equal("cube.schem", result.OutputPath);
         Assert.Equal(2.5, result.ScaleFactor);
         Assert.True(result.Voxelize);
@@ -72,7 +72,7 @@ public sealed class CliArgumentParserTests
             "-f", "schem",
             "-p", "8",
             "--priority", "high",
-            "--extensions", ".obj,.json",
+            "--extensions", ".schem,.json",
             "--retry", "3",
             "--json-report", "report.json",
             "--overwrite",
@@ -89,7 +89,7 @@ public sealed class CliArgumentParserTests
         Assert.Equal(8, result.Parallelism);
         Assert.Equal(BatchJobPriority.High, result.Priority);
         Assert.Equal(2, result.Extensions.Count);
-        Assert.Contains(".obj", result.Extensions);
+        Assert.Contains(".schem", result.Extensions);
         Assert.Contains(".json", result.Extensions);
         Assert.Equal(3, result.RetryLimit);
         Assert.Equal("report.json", result.JsonReportPath);

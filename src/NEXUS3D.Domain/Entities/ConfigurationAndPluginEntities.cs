@@ -10,10 +10,9 @@ public sealed class ExportConfiguration
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string ProfileName { get; set; } = "Default Export";
-    public ModelFormatType TargetFormat { get; set; } = ModelFormatType.Obj;
+    public ModelFormatType TargetFormat { get; set; } = ModelFormatType.Schematic;
     public string OutputDirectory { get; set; } = string.Empty;
     public bool OverwriteExisting { get; set; }
-    public bool GenerateMtlFile { get; set; } = true;
     public bool CompressOutput { get; set; }
     public CoordinateAxisUp CoordinateSystem { get; set; } = CoordinateAxisUp.YUp;
     public int DecimalPrecision { get; set; } = 4;
@@ -28,7 +27,6 @@ public sealed class ExportConfiguration
         ModelFormatType targetFormat,
         string outputDirectory,
         bool overwriteExisting = false,
-        bool generateMtlFile = true,
         bool compressOutput = false,
         CoordinateAxisUp coordinateSystem = CoordinateAxisUp.YUp,
         int decimalPrecision = 4)
@@ -37,7 +35,6 @@ public sealed class ExportConfiguration
         TargetFormat = targetFormat;
         OutputDirectory = outputDirectory ?? string.Empty;
         OverwriteExisting = overwriteExisting;
-        GenerateMtlFile = generateMtlFile;
         CompressOutput = compressOutput;
         CoordinateSystem = coordinateSystem;
         DecimalPrecision = (int)Guard.InRange(decimalPrecision, 1, 10);

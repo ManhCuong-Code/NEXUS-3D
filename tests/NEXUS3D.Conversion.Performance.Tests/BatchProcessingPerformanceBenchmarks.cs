@@ -23,7 +23,7 @@ public sealed class BatchProcessingPerformanceBenchmarks
         for (int i = 0; i < jobCount; i++)
         {
             var priority = (BatchJobPriority)(i % 4);
-            var job = new BatchJob($"PerfJob_{i}", "out", ModelFormatType.Obj, priority);
+            var job = new BatchJob($"PerfJob_{i}", "out", ModelFormatType.Schematic, priority);
             await queue.EnqueueAsync(job);
         }
 
@@ -50,7 +50,7 @@ public sealed class BatchProcessingPerformanceBenchmarks
 
         for (int i = 0; i < 1000; i++)
         {
-            items.Add(new BatchJobItem(jobId, $"input_{i}.obj", $"output_{i}.schem", ModelFormatType.Obj, ModelFormatType.Schematic, 1024));
+            items.Add(new BatchJobItem(jobId, $"input_{i}.schem", $"output_{i}.schem", ModelFormatType.Schematic, ModelFormatType.Schematic, 1024));
         }
 
         var sw = Stopwatch.StartNew();

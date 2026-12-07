@@ -9,8 +9,6 @@ using NEXUS3D.Editor.Engine.Commands;
 using NEXUS3D.Editor.Engine.Picking;
 using NEXUS3D.Editor.Engine.Services;
 using NEXUS3D.Formats.Abstractions;
-using NEXUS3D.Formats.Obj;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Formats.VoxelJson;
 using Xunit;
 
@@ -18,55 +16,6 @@ namespace NEXUS3D.Editor.Integration.Tests;
 
 public sealed class EditorIntegrationTests
 {
-    [Fact]
-    public async Task ObjModel_LoadSelectTransformUndoRedo_EndToEnd()
-    {
-        string objContent = @"
-v 0.0 0.0 0.0
-v 1.0 0.0 0.0
-v 0.0 1.0 0.0
-f 1 2 3
-";
-        var parser = new ObjFormatParser();
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(objContent));
-        var parseResult = await parser.ParseToSceneAsync(stream, new ParseOptions());
-        Assert.True(parseResult.IsSuccess);
-        var scene = parseResult.Value!;
-
-        var selectionService = new SelectionService();
-        var transformService = new TransformService();
-        var undoRedoService = new UndoRedoService();
-        var picker = new RaycastPicker();
-
-        // 1. Raycast picking from camera
-        var pickRay = new Ray3D(new Vector3D(0.2, 0.2, 5.0), new Vector3D(0, 0, -1));
-        var hit = picker.Pick(scene, pickRay);
-        Assert.NotNull(hit);
-
-        // 2. Select the hit node
-        selectionService.Select(hit.NodeId);
-        Assert.True(selectionService.IsSelected(hit.NodeId));
-
-        var targetNode = scene.Graph.FindNode(hit.NodeId)!;
-        var initialTransform = targetNode.LocalTransform.DeepClone();
-
-        // 3. Execute Translate action via UndoRedo command
-        var newTransform = initialTransform.DeepClone();
-        newTransform.Position += new Vector3D(10, 5, 0);
-
-        var cmd = new TransformCommand("Translate OBJ Model", targetNode, initialTransform, newTransform);
-        undoRedoService.Execute(cmd);
-
-        Assert.Equal(new Vector3D(10, 5, 0), targetNode.LocalTransform.Position);
-
-        // 4. Undo
-        undoRedoService.Undo();
-        Assert.Equal(initialTransform.Position, targetNode.LocalTransform.Position);
-
-        // 5. Redo
-        undoRedoService.Redo();
-        Assert.Equal(new Vector3D(10, 5, 0), targetNode.LocalTransform.Position);
-    }
 
     [Fact]
     public void VoxelGrid_PivotEditAndBakeTransform_EndToEnd()

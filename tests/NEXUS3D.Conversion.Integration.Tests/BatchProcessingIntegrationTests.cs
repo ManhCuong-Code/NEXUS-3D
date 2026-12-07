@@ -8,7 +8,6 @@ using NEXUS3D.Conversion.Engine.DependencyInjection;
 using NEXUS3D.Domain.Enums;
 using NEXUS3D.Domain.Repositories;
 using NEXUS3D.Formats.BedrockGeometry.Services;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Formats.Schematic.Services;
 using NEXUS3D.Formats.VoxelJson.Services;
 using NEXUS3D.Infrastructure.Persistence;
@@ -39,7 +38,6 @@ public sealed class BatchProcessingIntegrationTests : IDisposable
         services.AddLogging(builder => builder.AddProvider(NullLoggerProvider.Instance));
 
         // Format services
-        services.AddObjFormatServices();
         services.AddVoxelJsonFormatServices();
         services.AddBedrockGeometryFormatServices();
         services.AddSchematicFormatServices();
@@ -67,7 +65,7 @@ public sealed class BatchProcessingIntegrationTests : IDisposable
         _batchService = _serviceProvider.GetRequiredService<IBatchProcessingService>();
         _jobRepository = _serviceProvider.GetRequiredService<IBatchJobRepository>();
 
-        CreateTestObjFiles();
+        CreateTestGeometryFiles();
     }
 
     public void Dispose()
@@ -78,38 +76,24 @@ public sealed class BatchProcessingIntegrationTests : IDisposable
         }
     }
 
-    private void CreateTestObjFiles()
+    private void CreateTestGeometryFiles()
     {
         // Generate 5 simple distinct OBJ cubes
         for (int i = 1; i <= 5; i++)
         {
-            string path = Path.Combine(_inputDirectory, $"cube_{i}.obj");
-            string content = $"""
-                # NEXUS-3D Test Cube {i}
-                v 0 0 0
-                v {i} 0 0
-                v {i} {i} 0
-                v 0 {i} 0
-                v 0 0 {i}
-                v {i} 0 {i}
-                v {i} {i} {i}
-                v 0 {i} {i}
-                f 1 2 3 4
-                f 5 6 7 8
-                f 1 2 6 5
-                f 2 3 7 6
-                f 3 4 8 7
-                f 4 1 5 8
+            string path = Path.Combine(_inputDirectory, $"cube_{i}.geo.json");
+            string content = """
+                {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.cube"},"bones":[{"name":"root","cubes":[{"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]}]}]}]}
                 """;
             File.WriteAllText(path, content);
         }
     }
 
     [Fact]
-    public async Task BatchProcessing_ObjToSchematic_ParallelExecution_ShouldConvertAll()
+    public async Task BatchProcessing_BedrockToSchematic_ParallelExecution_ShouldConvertAll()
     {
         var request = new BatchJobRequest(
-            JobName: "ObjToSchematicParallel",
+            JobName: "BedrockToSchematicParallel",
             InputFiles: [],
             InputDirectory: _inputDirectory,
             OutputDirectory: _outputDirectory,
@@ -117,7 +101,7 @@ public sealed class BatchProcessingIntegrationTests : IDisposable
             Priority: BatchJobPriority.High,
             MaxConcurrency: 4,
             OverwriteExisting: true,
-            ExtensionFilter: [".obj"]);
+            ExtensionFilter: [".geo.json"]);
 
         var job = await _batchService.CreateJobAsync(request);
         Assert.Equal(5, job.TotalFiles);
@@ -174,7 +158,7 @@ public sealed class BatchProcessingIntegrationTests : IDisposable
     [Fact]
     public async Task BatchProcessing_WithCorruptedFile_ContinueOnErrorTrue_ShouldReportPartialFailure()
     {
-        string invalidPath = Path.Combine(_inputDirectory, "corrupt.obj");
+        string invalidPath = Path.Combine(_inputDirectory, "corrupt.geo.json");
         File.WriteAllText(invalidPath, "THIS IS NOT A VALID OBJ CONTENT AT ALL");
 
         string outDir = Path.Combine(_tempDirectory, "PartialOut");
@@ -200,7 +184,7 @@ public sealed class BatchProcessingIntegrationTests : IDisposable
 
         var failedItem = result.Items.FirstOrDefault(i => i.Status == BatchItemStatus.Failed);
         Assert.NotNull(failedItem);
-        Assert.Equal("corrupt.obj", Path.GetFileName(failedItem.SourceFilePath));
+        Assert.Equal("corrupt.geo.json", Path.GetFileName(failedItem.SourceFilePath));
     }
 
     [Fact]

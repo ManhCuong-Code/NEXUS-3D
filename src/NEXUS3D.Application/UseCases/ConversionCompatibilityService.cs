@@ -106,7 +106,6 @@ public sealed class ConversionCompatibilityService : IConversionCompatibilitySer
             return (CompatibilityRating.NativeLossless, "Exact format match. Lossless round-trip guaranteed.", false);
         }
 
-        bool hasVoxels = false;
         bool hasMeshes = false;
         bool hasBones = scene.Skeletons.Count > 0;
 
@@ -114,7 +113,6 @@ public sealed class ConversionCompatibilityService : IConversionCompatibilitySer
         {
             if (node.Object is { } obj)
             {
-                if (obj.VoxelGrids.Count > 0) hasVoxels = true;
                 if (obj.Meshes.Count > 0) hasMeshes = true;
             }
         }
@@ -124,24 +122,6 @@ public sealed class ConversionCompatibilityService : IConversionCompatibilitySer
             target is ModelFormatType.Schematic or ModelFormatType.VoxelJson)
         {
             return (CompatibilityRating.HighFidelity, "Direct 3D block-to-voxel state mapping. High structural fidelity.", true);
-        }
-
-        // Voxel / Schematic -> Polygon Mesh (Voxel to Mesh)
-        if (hasVoxels && target == ModelFormatType.Obj)
-        {
-            return (CompatibilityRating.HighFidelity, "Voxel cubes triangulate into optimized polygon mesh.", true);
-        }
-
-        // Bedrock -> OBJ
-        if (source == ModelFormatType.BedrockGeometry && target == ModelFormatType.Obj)
-        {
-            return (CompatibilityRating.HighFidelity, "Cuboid elements convert directly to triangulated/quad meshes with box UVs.", true);
-        }
-
-        // OBJ -> Bedrock
-        if (source == ModelFormatType.Obj && target == ModelFormatType.BedrockGeometry)
-        {
-            return (CompatibilityRating.ModerateApproximation, "Polygon meshes convert into Bedrock bone/cube hierarchy.", false);
         }
 
         // Polygon Mesh -> Schematic/Voxel (Requires Voxelization)

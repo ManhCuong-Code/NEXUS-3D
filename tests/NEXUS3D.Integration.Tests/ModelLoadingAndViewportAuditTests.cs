@@ -76,9 +76,9 @@ public class ModelLoadingAndViewportAuditTests : IDisposable
         Assert.NotNull(voxelDesc);
         Assert.Equal(ModelFormatType.VoxelJson, voxelDesc.FormatType);
 
-        var objDesc = loader.DetectFormat("mesh_model.obj");
+        var objDesc = loader.DetectFormat("mesh_model.schem");
         Assert.NotNull(objDesc);
-        Assert.Equal(ModelFormatType.Obj, objDesc.FormatType);
+        Assert.Equal(ModelFormatType.Schematic, objDesc.FormatType);
 
         var schemDesc = loader.DetectFormat("castle.schem");
         Assert.NotNull(schemDesc);
@@ -118,20 +118,6 @@ public class ModelLoadingAndViewportAuditTests : IDisposable
         Assert.NotNull(result.Value);
     }
 
-    [Fact]
-    public async Task ModelLoadingService_LoadsObj_Successfully()
-    {
-        string repoRoot = FindRepositoryRoot();
-        string fixturePath = Path.Combine(repoRoot, "tests", "Fixtures", "Obj", "TexturedCube.obj");
-        Assert.True(File.Exists(fixturePath), $"Fixture file must exist at {fixturePath}");
-
-        var loader = _serviceProvider.GetRequiredService<IModelLoadingService>();
-        var result = await loader.LoadModelAsync(fixturePath);
-
-        Assert.True(result.IsSuccess, result.ErrorMessage);
-        Assert.NotNull(result.Value);
-        Assert.NotEmpty(result.Value.Graph.Root.Children);
-    }
 
     [Fact]
     public async Task ModelLoadingService_LoadsSchematic_Successfully()
@@ -152,7 +138,7 @@ public class ModelLoadingAndViewportAuditTests : IDisposable
     public async Task WorkspaceSceneSession_BroadcastsSceneChanged_WhenModelIsLoaded()
     {
         string repoRoot = FindRepositoryRoot();
-        string fixturePath = Path.Combine(repoRoot, "tests", "Fixtures", "Obj", "TexturedCube.obj");
+        string fixturePath = Path.Combine(repoRoot, "tests", "Fixtures", "SpongeV2", "small_house_v2.schem");
 
         var session = _serviceProvider.GetRequiredService<IWorkspaceSceneSession>();
         Scene3D? notifiedScene = null;
@@ -172,7 +158,7 @@ public class ModelLoadingAndViewportAuditTests : IDisposable
         Assert.Same(result.Value, notifiedScene);
         Assert.Equal(fixturePath, notifiedPath);
         Assert.NotNull(session.ActiveFormat);
-        Assert.Equal(ModelFormatType.Obj, session.ActiveFormat.FormatType);
+        Assert.Equal(ModelFormatType.Schematic, session.ActiveFormat.FormatType);
     }
 
     [Fact]

@@ -56,4 +56,39 @@ public sealed class TextureLoaderTests
         Assert.Equal(1.2f, maxV);
         Assert.True(requiresTiling);
     }
+
+    [Fact]
+    public void ResolveTexturePath_AllowsValidRelativeParentImage_WhileRejectingNonImageTraversal()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "nexus3d_tex_rel_" + Guid.NewGuid().ToString("N"));
+        string subDir = Path.Combine(tempRoot, "sub");
+        string sharedDir = Path.Combine(tempRoot, "shared");
+        Directory.CreateDirectory(subDir);
+        Directory.CreateDirectory(sharedDir);
+
+        try
+        {
+            string validPng = Path.Combine(sharedDir, "e.png");
+            File.WriteAllBytes(validPng, [137, 80, 78, 71, 13, 10, 26, 10]);
+
+            string nonImageFile = Path.Combine(sharedDir, "secret.txt");
+            File.WriteAllText(nonImageFile, "nope");
+
+            var resolvedValid = _loader.ResolveTexturePath("../shared/e.png", subDir);
+            Assert.Equal(Path.GetFullPath(validPng), resolvedValid);
+
+            var resolvedNonImage = _loader.ResolveTexturePath("../shared/secret.txt", subDir);
+            Assert.Null(resolvedNonImage);
+
+            var resolvedMissing = _loader.ResolveTexturePath("../shared/missing.png", subDir);
+            Assert.Null(resolvedMissing);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, true);
+            }
+        }
+    }
 }

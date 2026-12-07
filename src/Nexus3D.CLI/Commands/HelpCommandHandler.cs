@@ -34,7 +34,7 @@ public static class HelpCommandHandler
         Console.ForegroundColor = ConsoleColor.Yellow;
         Console.WriteLine("Convert Options:");
         Console.ResetColor();
-        Console.WriteLine("  -i, --input <file>     Source 3D file (.obj, .schem, .voxel.json, .geo.json)");
+        Console.WriteLine("  -i, --input <file>     Source 3D file (.schem, .voxel.json, .geo.json)");
         Console.WriteLine("  -o, --output <file>    Target destination file");
         Console.WriteLine("  --voxelize             Enable mesh voxelization preprocessing");
         Console.WriteLine("  --overwrite            Overwrite target file if it already exists");
@@ -46,8 +46,8 @@ public static class HelpCommandHandler
         Console.ResetColor();
         Console.WriteLine("  -i, --input <dir>      Source directory containing 3D models");
         Console.WriteLine("  -o, --output <dir>     Output directory for converted models");
-        Console.WriteLine("  -f, --format <fmt>     Target format: obj | schem | voxeljson | bedrock");
-        Console.WriteLine("  -e, --extensions <ext> Comma-separated file filters (e.g. .obj,.schem)");
+        Console.WriteLine("  -f, --format <fmt>     Target format: schem | voxeljson | bedrock");
+        Console.WriteLine("  -e, --extensions <ext> Comma-separated file filters (e.g. .geo.json,.schem)");
         Console.WriteLine("  -p, --parallel <n>     Max concurrent conversion tasks (default: 4)");
         Console.WriteLine("  --priority <level>     Scheduling priority: critical | high | normal | low");
         Console.WriteLine("  --voxelize             Enable mesh voxelization preprocessing");
@@ -70,9 +70,9 @@ public static class HelpCommandHandler
         Console.ForegroundColor = ConsoleColor.Green;
         Console.WriteLine("Examples:");
         Console.ResetColor();
-        Console.WriteLine("  nexus3d convert -i model.obj -o model.schem --voxelize");
+        Console.WriteLine("  nexus3d convert -i model.geo.json -o model.schem --voxelize");
         Console.WriteLine("  nexus3d batch -i ./models -o ./exports -f schem --parallel 8 --priority high");
-        Console.WriteLine("  nexus3d batch -i ./assets -o ./converted -f obj --extensions .schem,.json --json-report report.json");
+        Console.WriteLine("  nexus3d batch -i ./assets -o ./converted -f bedrock --extensions .schem,.json --json-report report.json");
         Console.WriteLine("  nexus3d jobs list --limit 10");
         Console.WriteLine("  nexus3d jobs status 3fa85f64-5717-4562-b3fc-2c963f66afa6");
         Console.WriteLine();

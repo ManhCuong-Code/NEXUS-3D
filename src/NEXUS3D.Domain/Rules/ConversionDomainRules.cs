@@ -37,10 +37,6 @@ public static class ConversionDomainRules
             return ModelFormatType.Schematic;
         }
 
-        if (lower.EndsWith(".obj", StringComparison.Ordinal))
-        {
-            return ModelFormatType.Obj;
-        }
 
         if (lower.EndsWith(".json", StringComparison.Ordinal) ||
             lower.EndsWith(".voxel.json", StringComparison.Ordinal))

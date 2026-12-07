@@ -8,12 +8,11 @@
 ## 1. Giới Thiệu Dự Án (Introduction)
 **NEXUS 3D** là phần mềm Desktop chuyên nghiệp trên nền tảng Windows (WPF / .NET 10 LTS) được thiết kế để chuyển đổi, kiểm tra, chỉnh sửa và tối ưu hóa mô hình 3D đa định dạng — đặc biệt tập trung vào hệ sinh thái Voxel, Polygon Mesh và Block/Bone Hierarchy:
 - **Minecraft Schematic** (`.schem`, `.schematic`, `.litematic`)
-- **Wavefront OBJ Mesh** (`.obj`, `.mtl`)
 - **Voxel Cuboid JSON** (`.json`, `.voxel.json`)
 - **Bedrock Geometry JSON** (`.geo.json`)
 
 ## 2. Mục Tiêu Dự Án (Project Objectives)
-- Cung cấp công cụ chuyển đổi hai chiều chính xác giữa lưới Voxel (Schematic), lưới đa giác (OBJ Mesh) và cấu trúc hình hộp phân cấp (Voxel JSON / Bedrock Geometry).
+- Cung cấp công cụ chuyển đổi hai chiều chính xác giữa lưới Voxel (Schematic) và cấu trúc hình hộp phân cấp (Voxel JSON / Bedrock Geometry).
 - Tối ưu hóa hình học tự động (Greedy Meshing, giảm đỉnh/mặt thừa, bảo toàn UV và Material).
 - Đảm bảo hiệu năng cao, kiến trúc tách biệt rõ ràng (**Clean Architecture**), dễ dàng mở rộng định dạng mới thông qua hệ thống **Plugin**.
 
@@ -38,7 +37,7 @@ NEXUS 3D tuân thủ nghiêm ngặt nguyên tắc **Clean Architecture**:
 
 1. **`NEXUS3D.Shared`**: Hằng số hệ thống (`AppConstants`), `OperationResult<T>`, `Guard` clauses, bộ định dạng dung lượng/thời gian. Không phụ thuộc vào bất kỳ project nào khác.
 2. **`NEXUS3D.Domain`**: Chứa các thực thể cốt lõi (`ModelDocumentSummary`, `ConversionHistoryRecord`, `RecentFileEntry`, `ConversionProfile`, `ExportConfiguration`, `AppSettingEntry`, `PluginRegistration`), Value Objects (`Vector3DValue`, `BoundingBox3D`), quy tắc nghiệp vụ (`ConversionDomainRules`) và các Repository Interfaces. Không phụ thuộc vào WPF, SQLite hay Infrastructure.
-3. **`NEXUS3D.Formats.*`** (`Abstractions`, `Schematic`, `Obj`, `VoxelJson`, `BedrockGeometry`): Định nghĩa hợp đồng `IFormatDescriptor`, `IModelFormatParser`, `IModelFormatExporter`, `IFormatRegistry` và bộ mô tả cho từng định dạng 3D.
+3. **`NEXUS3D.Formats.*`** (`Abstractions`, `Schematic`, `VoxelJson`, `BedrockGeometry`): Định nghĩa hợp đồng `IFormatDescriptor`, `IModelFormatParser`, `IModelFormatExporter`, `IFormatRegistry` và bộ mô tả cho từng định dạng 3D.
 4. **`NEXUS3D.Engine` / `NEXUS3D.Rendering` / `NEXUS3D.PluginSystem`**: Định nghĩa các hợp đồng và trạng thái nền tảng cho pipeline chuyển đổi (`IConversionPipeline`), điều khiển góc nhìn 3D (`IViewportController`), và quản lý plugin (`IPluginCatalogService`).
 5. **`NEXUS3D.Application`**: Điều phối các Use Case (`DashboardService`, `ConverterPreparationService`, `FileManagerService`, `SettingsService`, `NotificationService`) và kiểm tra tính hợp lệ (`PrepareConversionRequestValidator`).
 6. **`NEXUS3D.Infrastructure`**: Triển khai hạ tầng kỹ thuật gồm:
@@ -60,7 +59,6 @@ NEXUS-3D/
 │   ├── NEXUS3D.Infrastructure/             # File Logging, SQLite Persistence, JSON Config, Cache
 │   ├── NEXUS3D.Formats.Abstractions/       # Format Parser/Exporter/Registry Contracts
 │   ├── NEXUS3D.Formats.Schematic/          # Schematic (.schem/.schematic/.litematic) Contracts
-│   ├── NEXUS3D.Formats.Obj/                # Wavefront OBJ (.obj/.mtl) Contracts
 │   ├── NEXUS3D.Formats.VoxelJson/          # Voxel Cuboid JSON (.json) Contracts
 │   ├── NEXUS3D.Formats.BedrockGeometry/    # Bedrock Geometry (.geo.json) Contracts
 │   ├── NEXUS3D.Engine/                     # Conversion Pipeline Foundation
@@ -124,11 +122,10 @@ dotnet run --project src/NEXUS3D.App/NEXUS3D.App.csproj
 | **Giai đoạn 01** | **Foundation** | Khởi tạo Solution, Clean Architecture, MVVM, DI, File Logging, SQLite, UI khung chính | **Hoàn thành (100%)** |
 | **Giai đoạn 02** | **Core 3D Domain & IR** | Xây dựng cấu trúc dữ liệu trung gian (Intermediate Representation) cho Voxel, Mesh và Bone/Cube | Chưa triển khai |
 | **Giai đoạn 03** | **Schematic & Voxel Parser** | Triển khai bộ đọc/ghi NBT, `.schem`, `.schematic`, `.litematic` | Chưa triển khai |
-| **Giai đoạn 04** | **OBJ & Material Parser/Exporter** | Triển khai bộ đọc/ghi Wavefront `.obj`, `.mtl` và ánh xạ UV | Chưa triển khai |
 | **Giai đoạn 05** | **3D Viewport & Rendering** | Tích hợp khung nhìn 3D tăng tốc phần cứng (Camera Orbit/Pan/Zoom, Grid, Wireframe/Textured) | Chưa triển khai |
 | **Giai đoạn 06** | **Voxel JSON & Bedrock Geometry** | Triển khai parser/exporter cho Java Block/Item `.json` và Bedrock `.geo.json` | Chưa triển khai |
 | **Giai đoạn 07** | **Mesh Optimization & Greedy Meshing** | Thuật toán tối ưu hóa bề mặt Voxel sang Mesh và rút gọn đa giác | Chưa triển khai |
-| **Giai đoạn 08** | **Voxelization Engine** | Thuật toán chuyển đổi chiều ngược từ Polygon Mesh (`.obj`) sang Voxel/Cuboid | Chưa triển khai |
+| **Giai đoạn 08** | **Voxelization Engine** | Thuật toán chuyển đổi chiều ngược từ Polygon Mesh sang Voxel/Cuboid | Chưa triển khai |
 | **Giai đoạn 09** | **Interactive 3D Editor Tools** | Công cụ biến đổi Translate/Rotate/Scale, chỉnh sửa Pivot, Bone và Texture | Chưa triển khai |
 | **Giai đoạn 10** | **Batch Processing & CLI** | Chuyển đổi hàng loạt đa luồng, hàng đợi ưu tiên và giao diện dòng lệnh | Chưa triển khai |
 | **Giai đoạn 11** | **Plugin SDK & Extension Hub** | Cho phép nạp động các định dạng 3D bên thứ ba qua Plugin Assembly | Chưa triển khai |

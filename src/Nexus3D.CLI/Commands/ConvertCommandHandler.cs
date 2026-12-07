@@ -59,8 +59,8 @@ public sealed class ConvertCommandHandler
             return CliExitCodes.InvalidArguments;
         }
 
-        var sourceFormat = DetectFormat(args.InputPath);
-        var targetFormat = DetectFormat(args.OutputPath);
+        var sourceFormat = DetectFormat(args.InputPath, inspectFileContent: true);
+        var targetFormat = DetectFormat(args.OutputPath, inspectFileContent: false);
 
         if (sourceFormat == ModelFormatType.Unknown)
         {
@@ -156,7 +156,7 @@ public sealed class ConvertCommandHandler
         }
     }
 
-    private ModelFormatType DetectFormat(string path)
+    private ModelFormatType DetectFormat(string path, bool inspectFileContent = false)
     {
         string name = Path.GetFileName(path).ToLowerInvariant();
         if (name.EndsWith(".geo.json", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.BedrockGeometry;
@@ -165,10 +165,18 @@ public sealed class ConvertCommandHandler
         string ext = Path.GetExtension(path).ToLowerInvariant();
         switch (ext)
         {
-            case ".obj": return ModelFormatType.Obj;
             case ".schem":
             case ".schematic": return ModelFormatType.Schematic;
-            case ".json": return ModelFormatType.VoxelJson;
+            case ".json":
+                if (inspectFileContent && File.Exists(path))
+                {
+                    var sniffed = JsonModelFormatSniffer.DetectFromFile(path);
+                    if (sniffed is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                    {
+                        return sniffed;
+                    }
+                }
+                return ModelFormatType.VoxelJson;
         }
 
         var descriptor = _formatRegistry.ResolveByFilePath(path);

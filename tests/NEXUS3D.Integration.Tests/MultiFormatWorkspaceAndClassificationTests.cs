@@ -10,7 +10,6 @@ using NEXUS3D.Domain.Mathematics;
 using NEXUS3D.Domain.Meshes;
 using NEXUS3D.Domain.Scene;
 using NEXUS3D.Formats.BedrockGeometry;
-using NEXUS3D.Formats.Obj;
 using NEXUS3D.Formats.Schematic;
 using NEXUS3D.Formats.VoxelJson;
 using NEXUS3D.Infrastructure.Formats;
@@ -32,7 +31,6 @@ public sealed class MultiFormatWorkspaceAndClassificationTests : IDisposable
 
         var registry = new FormatRegistry(
         [
-            new ObjFormatDescriptor(),
             new SchematicFormatDescriptor(),
             new VoxelJsonFormatDescriptor(),
             new BedrockGeometryFormatDescriptor()
@@ -60,26 +58,6 @@ public sealed class MultiFormatWorkspaceAndClassificationTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ClassifyFile_ObjWithNormalsAndMtl_ReturnsPolygonMeshDefinite()
-    {
-        string objPath = Path.Combine(_tempDir, "cube.obj");
-        File.WriteAllText(objPath, @"mtllib cube.mtl
-v 0 0 0
-v 1 0 0
-v 1 1 0
-vn 0 0 1
-vt 0 0
-f 1/1/1 2/1/1 3/1/1
-");
-        var report = _classificationService.ClassifyFile(objPath);
-
-        Assert.Equal(FormatCategory.PolygonMesh, report.Category);
-        Assert.Equal(ModelFormatType.Obj, report.FormatType);
-        Assert.Equal(ConfidenceLevel.Definite, report.Confidence);
-        Assert.True(report.CanOpen);
-        Assert.Contains(report.ReadableComponents, c => c.Contains("Polygonal Faces"));
-    }
 
     [Fact]
     public void ClassifyFile_BedrockGeometryJson_ReturnsBedrockGeometryDefinite()
@@ -127,22 +105,19 @@ f 1/1/1 2/1/1 3/1/1
     }
 
     [Fact]
-    public void CompatibilityService_FromMeshSource_RatingsComputedAccurately()
+    public void CompatibilityService_FromSchematicSource_RatingsComputedAccurately()
     {
         var scene = new Scene3D { Name = "TestMesh" };
         var node = new SceneNode("MeshNode");
         var obj = new SceneObject("Obj");
-        var mesh = new MeshData();
-        mesh.Vertices.Add(new Vertex(Vector3D.Zero));
-        mesh.Faces.Add(new Face([0, 0, 0]));
-        obj.Meshes.Add(mesh);
+        obj.VoxelGrids.Add(new NEXUS3D.Domain.Voxels.VoxelGrid("Blocks"));
         node.Object = obj;
         scene.Graph.Root.AddChild(node);
 
-        var targets = _compatibilityService.GetCompatibleTargets(scene, ModelFormatType.Obj);
+        var targets = _compatibilityService.GetCompatibleTargets(scene, ModelFormatType.Schematic);
 
         Assert.NotEmpty(targets);
-        var objTarget = targets.FirstOrDefault(t => t.FormatType == ModelFormatType.Obj);
+        var objTarget = targets.FirstOrDefault(t => t.FormatType == ModelFormatType.Schematic);
         Assert.NotNull(objTarget);
         Assert.Equal(CompatibilityRating.NativeLossless, objTarget.Rating);
         Assert.NotEmpty(objTarget.PreservedFeatures);

@@ -60,7 +60,7 @@ public sealed class BatchProcessingService : IBatchProcessingService
         // Add files from directory if specified
         if (!string.IsNullOrWhiteSpace(request.InputDirectory) && Directory.Exists(request.InputDirectory))
         {
-            var filters = request.ExtensionFilter ?? [".obj", ".schem", ".schematic", ".json", ".geo.json", ".voxel.json"];
+            var filters = request.ExtensionFilter ?? [".schem", ".schematic", ".json", ".geo.json", ".voxel.json"];
             var dirFiles = Directory.EnumerateFiles(request.InputDirectory, "*.*", SearchOption.AllDirectories)
                 .Where(f => filters.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
             filePaths.AddRange(dirFiles);
@@ -351,11 +351,10 @@ public sealed class BatchProcessingService : IBatchProcessingService
         {
             return format switch
             {
-                ModelFormatType.Obj => ".obj",
                 ModelFormatType.Schematic => ".schem",
                 ModelFormatType.VoxelJson => ".voxel.json",
                 ModelFormatType.BedrockGeometry => ".geo.json",
-                _ => ".obj"
+                _ => ".schem"
             };
         }
 
@@ -368,7 +367,7 @@ public sealed class BatchProcessingService : IBatchProcessingService
             }
         }
 
-        return ".obj";
+        return ".schem";
     }
 
     private ModelFormatType DetectFormat(string path)
@@ -380,10 +379,18 @@ public sealed class BatchProcessingService : IBatchProcessingService
         string ext = Path.GetExtension(path).ToLowerInvariant();
         switch (ext)
         {
-            case ".obj": return ModelFormatType.Obj;
             case ".schem":
             case ".schematic": return ModelFormatType.Schematic;
-            case ".json": return ModelFormatType.VoxelJson;
+            case ".json":
+                if (File.Exists(path))
+                {
+                    var sniffed = JsonModelFormatSniffer.DetectFromFile(path);
+                    if (sniffed is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                    {
+                        return sniffed;
+                    }
+                }
+                return ModelFormatType.VoxelJson;
         }
 
         if (_formatRegistry is not null)

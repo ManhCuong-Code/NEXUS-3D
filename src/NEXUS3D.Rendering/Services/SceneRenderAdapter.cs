@@ -34,6 +34,7 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
 
         var renderScene = new RenderScene
         {
+            HasBlockResourcePack = settings.BlockResourcePack is not null,
             Name = scene.Name
         };
 
@@ -57,9 +58,27 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
         }
 
         // 1. Adapt Materials
+        var textureMap = scene.Textures.ToDictionary(t => t.Id);
+
         foreach (var mat in scene.Materials.Materials)
         {
             var rMat = _materialAdapter.AdaptMaterial(mat, baseDirectory);
+
+            if (string.IsNullOrEmpty(rMat.DiffuseTexturePath) &&
+                (mat.TextureSlots.TryGetValue("Albedo", out var diffuseSlot) ||
+                 mat.TextureSlots.TryGetValue("Diffuse", out diffuseSlot) ||
+                 mat.TextureSlots.TryGetValue("map_Kd", out diffuseSlot)) &&
+                textureMap.TryGetValue(diffuseSlot.TextureId, out var texData) &&
+                texData.Metadata.Tags.TryGetValue("obj.resolvedFullPath", out var resolvedFull) &&
+                !string.IsNullOrWhiteSpace(resolvedFull) &&
+                IsSupportedImageFile(resolvedFull))
+            {
+                rMat = rMat with { DiffuseTexturePath = resolvedFull };
+            }
+
+            if (mat.CustomProperties.TryGetValue("voxel.materialId", out var voxelId) &&
+                voxelId.ValueKind == System.Text.Json.JsonValueKind.String && voxelId.GetString() is { } alias)
+                renderScene.Materials[alias] = rMat;
             renderScene.Materials[rMat.Id] = rMat;
             renderScene.Materials[rMat.Name] = rMat;
         }
@@ -82,9 +101,14 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
         int totalVertices = 0;
         int totalVoxels = 0;
 
+        var pack = settings.BlockResourcePack is { } packRoot &&
+            scene.Metadata.Source?.OriginalExtension is ".schem" or ".schematic"
+            ? new MinecraftBlockModels(packRoot, renderScene) : null;
+        var rootWorld = ToNumericsMatrix(scene.Graph.Root.LocalTransform.ToMatrix());
+
         foreach (var rootNode in scene.Graph.Root.Children)
         {
-            var rNode = AdaptNode(rootNode, Matrix4x4.Identity, settings, renderScene, ref totalTriangles, ref totalVertices, ref totalVoxels);
+            var rNode = AdaptNode(rootNode, rootWorld, settings, renderScene, pack, ref totalTriangles, ref totalVertices, ref totalVoxels);
             renderScene.RootNodes.Add(rNode);
         }
 
@@ -103,6 +127,7 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
         Matrix4x4 parentWorld,
         RenderSettings settings,
         RenderScene scene,
+        MinecraftBlockModels? pack,
         ref int totalTriangles,
         ref int totalVertices,
         ref int totalVoxels)
@@ -115,11 +140,12 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
             Id = node.Id.ToString(),
             Name = node.Name,
             NodeType = RenderNodeType.Mesh,
+            IsVisible = node.IsVisible,
             LocalTransform = localMat,
             WorldTransform = worldMat
         };
 
-        if (node.Object is not null)
+        if (node.Object is not null && node.IsVisible)
         {
             // Process Meshes (supporting multi-material submesh partitioning)
             foreach (var mesh in node.Object.Meshes)
@@ -136,7 +162,11 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
             // Process Voxel Grids (supporting multi-block materials)
             foreach (var voxelGrid in node.Object.VoxelGrids)
             {
-                var chunk = _voxelBuilder.Build(voxelGrid, enableCulling: true);
+                bool cuboids = node.Object.Extensions.TryGetValue("nexus:voxel_json", out var metadata) &&
+                    metadata.Values.TryGetValue("dialect", out var dialect) &&
+                    dialect.ValueKind == System.Text.Json.JsonValueKind.String && dialect.GetString() == "MinecraftBlockModelCuboids";
+                var chunk = cuboids ? MinecraftBlockModels.BuildCuboids(voxelGrid) :
+                    pack?.Build(voxelGrid) ?? _voxelBuilder.Build(voxelGrid, enableCulling: true);
                 rNode.VoxelChunks.Add(chunk);
                 totalVoxels += chunk.VoxelCount;
 
@@ -177,7 +207,7 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
         // Process Children
         foreach (var child in node.Children)
         {
-            var childNode = AdaptNode(child, worldMat, settings, scene, ref totalTriangles, ref totalVertices, ref totalVoxels);
+            var childNode = AdaptNode(child, worldMat, settings, scene, pack, ref totalTriangles, ref totalVertices, ref totalVoxels);
             rNode.Children.Add(childNode);
         }
 
@@ -235,8 +265,31 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
 
     private static Matrix4x4 ToNumericsMatrix(Matrix4x4D m) =>
         new(
-            (float)m.M11, (float)m.M12, (float)m.M13, (float)m.M14,
-            (float)m.M21, (float)m.M22, (float)m.M23, (float)m.M24,
-            (float)m.M31, (float)m.M32, (float)m.M33, (float)m.M34,
-            (float)m.M41, (float)m.M42, (float)m.M43, (float)m.M44);
+            (float)m.M11, (float)m.M21, (float)m.M31, (float)m.M41,
+            (float)m.M12, (float)m.M22, (float)m.M32, (float)m.M42,
+            (float)m.M13, (float)m.M23, (float)m.M33, (float)m.M43,
+            (float)m.M14, (float)m.M24, (float)m.M34, (float)m.M44);
+
+    private static bool IsSupportedImageFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            string ext = Path.GetExtension(path);
+            return ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                   ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                   ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                   ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase) ||
+                   ext.Equals(".tga", StringComparison.OrdinalIgnoreCase) ||
+                   ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 }

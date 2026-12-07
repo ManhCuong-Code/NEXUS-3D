@@ -39,7 +39,7 @@
                                        FontWeight="Black"
                                        Foreground="{StaticResource Brush.SecondaryHover}" />
                             <Border Style="{StaticResource Style.StatusBadge}" Margin="10,0,0,0">
-                                <TextBlock Text="v1.0.0"
+                                <TextBlock Text="v1.1.0"
                                            FontSize="11"
                                            FontWeight="Bold"
                                            Foreground="{StaticResource Brush.AccentHover}" />
@@ -60,7 +60,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="Overview" Style="{StaticResource Text.SectionHeader}" Margin="0,0,0,6" />
-                        <TextBlock Text="NEXUS-3D is an enterprise-grade 3D model conversion, voxelization, and editing suite powered by .NET 10 LTS and the Universal Scene Model (USM). It seamlessly bridges traditional polygonal 3D graphics (Wavefront OBJ/MTL) with Minecraft game formats (Sponge Schematics v1/v2/v3, MCEdit Schematics) and JSON definitions (Bedrock Geometry, Voxel JSON)."
+                        <TextBlock Text="NEXUS-3D is an enterprise-grade 3D model conversion, voxelization, and editing suite powered by .NET 10 LTS and the Universal Scene Model (USM). It seamlessly bridges Minecraft game formats (Sponge Schematics v1/v2/v3, MCEdit Schematics) and JSON definitions (Bedrock Geometry, Voxel JSON)."
                                    FontSize="12"
                                    LineHeight="18"
                                    TextWrapping="Wrap"

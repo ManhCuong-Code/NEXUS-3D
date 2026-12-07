@@ -6,7 +6,7 @@ using NEXUS3D.Formats.Schematic.Nbt.Utilities;
 namespace NEXUS3D.Formats.Schematic.Sponge;
 
 /// <summary>
-/// Inspects an <see cref="NbtDocument"/> to determine whether it conforms to Sponge Schematic v2 or v3,
+/// Inspects an <see cref="NbtDocument"/> to determine whether it conforms to Sponge Schematic v1, v2, or v3,
 /// and resolves the effective Sponge schematic compound tag.
 /// </summary>
 public static class SpongeSchematicDetector
@@ -32,7 +32,7 @@ public static class SpongeSchematicDetector
         version = ver;
         schematicCompound = candidate;
 
-        if (ver == 2)
+        if (ver is 1 or 2)
         {
             if (candidate.Contains("Palette") && (candidate.Contains("BlockData") || candidate.Contains("Blocks")))
             {
@@ -52,7 +52,7 @@ public static class SpongeSchematicDetector
             }
         }
 
-        // Has Version tag (e.g. Version=1 or Version=4) -> caller can report SCH002 UnsupportedVersion
+        // Has Version tag (e.g. Version=0 or Version=4) -> caller can report SCH002 UnsupportedVersion
         return false;
     }
 

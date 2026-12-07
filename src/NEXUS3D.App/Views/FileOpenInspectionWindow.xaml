@@ -157,12 +157,25 @@
 
                 <Button Content="Open In Workspace"
                         Command="{Binding OpenCommand}"
+                        IsEnabled="{Binding Report.CanOpen}"
                         Padding="20,8"
-                        Background="#6C5CE7"
                         Foreground="#FFFFFF"
                         BorderThickness="0"
                         FontWeight="Bold"
-                        Cursor="Hand" />
+                        Cursor="Hand">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="#6C5CE7" />
+                            <Setter Property="Opacity" Value="1.0" />
+                            <Style.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Background" Value="#3D3D52" />
+                                    <Setter Property="Opacity" Value="0.55" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </StackPanel>
         </DockPanel>
     </Grid>

@@ -39,10 +39,17 @@ public sealed class TextureLoader : ITextureLoader
                 var fullBasePath = Path.GetFullPath(baseDirectory);
                 var combined = Path.GetFullPath(Path.Combine(fullBasePath, normalizedRef));
 
-                // Security check: Guard against malicious path traversal escaping baseDirectory
-                if (!combined.StartsWith(fullBasePath, StringComparison.OrdinalIgnoreCase))
+                string normalizedBaseWithSep = fullBasePath.EndsWith(Path.DirectorySeparatorChar)
+                    ? fullBasePath
+                    : fullBasePath + Path.DirectorySeparatorChar;
+                bool isInsideBase = combined.StartsWith(normalizedBaseWithSep, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combined, fullBasePath, StringComparison.OrdinalIgnoreCase);
+
+                // Security check: allow valid relative parent-directory image files (e.g. "../shared/tex.png", "../../textures/entity/skin.png")
+                // while rejecting non-image path traversal (e.g. "../../etc/passwd", "..\..\Windows\System32\cmd.exe") and missing escaping files.
+                if (!isInsideBase)
                 {
-                    return null;
+                    return IsTextureAvailable(combined) ? combined : null;
                 }
 
                 if (File.Exists(combined))

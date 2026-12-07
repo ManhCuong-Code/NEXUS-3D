@@ -122,12 +122,12 @@ public sealed class SchematicToSceneConverter : ISchematicToSceneConverter
         sceneObject.Extensions[SchematicExtensionNamespace] = schemExt;
 
         // 5. Create SceneNode and Scene3D
+        // The schematic offset is already represented by VoxelGrid.Origin. Keeping
+        // the scene node at identity avoids applying the offset a second time when
+        // the renderer adds the grid origin to each voxel position.
         var rootChildNode = new SceneNode(sceneName, sceneObject)
         {
-            LocalTransform = new Transform3D(
-                new Vector3D(document.Offset.X, document.Offset.Y, document.Offset.Z),
-                QuaternionD.Identity,
-                Vector3D.One)
+            LocalTransform = Transform3D.Identity()
         };
 
         var scene = new Scene3D

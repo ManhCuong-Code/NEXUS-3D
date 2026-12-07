@@ -99,12 +99,7 @@ public sealed class MaterialMappingService : IMaterialMappingService
         // 2. Material shader and parameter bridging
         foreach (var material in scene.Materials.Materials)
         {
-            if (targetFormat == ModelFormatType.Obj)
-            {
-                // Ensure classic MTL Phong parameters are populated from PBR
-                BridgeToPhong(material);
-            }
-            else if (targetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson)
+            if (targetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson)
             {
                 // Ensure base color or block name tags are populated
                 BridgeToVoxel(material);
@@ -112,24 +107,6 @@ public sealed class MaterialMappingService : IMaterialMappingService
         }
 
         return Task.FromResult(OperationResult.Success());
-    }
-
-    private static void BridgeToPhong(MaterialData material)
-    {
-        // Diffuse reflectance Kd (RGB)
-        material.CustomProperties["mtl.Kd"] = JsonSerializer.SerializeToElement(
-            new double[] { material.BaseColor.R, material.BaseColor.G, material.BaseColor.B });
-
-        // Specular reflectance Ks: scaled by metallic
-        double spec = Math.Clamp(material.Metallic * 0.9 + 0.05, 0.0, 1.0);
-        material.CustomProperties["mtl.Ks"] = JsonSerializer.SerializeToElement(new double[] { spec, spec, spec });
-
-        // Specular exponent Ns: inverted from roughness
-        double exponent = Math.Clamp(Math.Pow(1.0 - material.Roughness, 2.0) * 1000.0, 0.0, 1000.0);
-        material.CustomProperties["mtl.Ns"] = JsonSerializer.SerializeToElement(exponent);
-
-        // Opacity / Dissolve d
-        material.CustomProperties["mtl.d"] = JsonSerializer.SerializeToElement(material.Opacity);
     }
 
     private static void BridgeToVoxel(MaterialData material)

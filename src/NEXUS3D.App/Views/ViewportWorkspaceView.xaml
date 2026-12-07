@@ -18,7 +18,9 @@
         <Grid.RowDefinitions>
             <!-- Row 0: Document Tabs Bar -->
             <RowDefinition Height="Auto" />
-            <!-- Row 1: Main Workspace Split (Left Panel | Viewport) -->
+            <!-- Row 1: Dismissible Load Error Banner -->
+            <RowDefinition Height="Auto" />
+            <!-- Row 2: Main Workspace Split (Left Panel | Viewport) -->
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -128,9 +130,94 @@
         </Border>
 
         <!-- ========================================================================= -->
-        <!-- ROW 1: SPECIALIZED WORKSPACE PANELS & 3D VIEWPORT                         -->
+        <!-- ROW 1: DISMISSIBLE LOAD ERROR & WARNING BANNERS                           -->
         <!-- ========================================================================= -->
-        <Grid Grid.Row="1">
+        <StackPanel Grid.Row="1">
+            <Border Background="#2D161B"
+                    BorderBrush="{StaticResource Brush.StatusDanger}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8"
+                    Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="✕"
+                            Command="{Binding DismissErrorCommand}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#F3F4F8"
+                            FontWeight="Bold"
+                            FontSize="12"
+                            Padding="6,0"
+                            Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip="Dismiss error message" />
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="⚠"
+                                   Foreground="{StaticResource Brush.StatusDanger}"
+                                   FontWeight="Bold"
+                                   FontSize="13"
+                                   Margin="0,0,8,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding ErrorMessage}"
+                                   Foreground="#F3F4F8"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <Border Background="#2B2214"
+                    BorderBrush="{StaticResource Brush.StatusWarning}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8"
+                    Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="✕"
+                            Command="{Binding DismissWarningCommand}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#F3F4F8"
+                            FontWeight="Bold"
+                            FontSize="12"
+                            Padding="6,0"
+                            Cursor="Hand"
+                            VerticalAlignment="Center"
+                            ToolTip="Dismiss warning message" />
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="⚠"
+                                   Foreground="{StaticResource Brush.StatusWarning}"
+                                   FontWeight="Bold"
+                                   FontSize="13"
+                                   Margin="0,0,8,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding WarningMessage}" ToolTip="{Binding WarningDetails}"
+                                   Foreground="#F3F4F8"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- ========================================================================= -->
+        <!-- ROW 2: SPECIALIZED WORKSPACE PANELS & 3D VIEWPORT                         -->
+        <!-- ========================================================================= -->
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <!-- Left Sidepane: Specialized workspace toolsets -->
                 <ColumnDefinition Width="330" MinWidth="260" MaxWidth="480" />
@@ -191,6 +278,7 @@
                                     <TextBlock Text="BLOCK PALETTE &amp; EXPLORER" FontSize="11" FontWeight="Bold" Foreground="#55EFC4" />
                                     <TextBlock Text="{Binding BlockWorkspace.TotalBlocks, StringFormat='{}{0:N0} blocks'}" FontSize="10" Foreground="#888898" HorizontalAlignment="Right" />
                                 </DockPanel>
+                                <Button Content="Chọn resource pack…" Command="{Binding SelectBlockPackCommand}" Margin="0,0,0,4" />
                                 <TextBox Text="{Binding BlockWorkspace.SearchFilter, UpdateSourceTrigger=PropertyChanged}"
                                          Background="#20202C" Foreground="#FFFFFF" BorderBrush="#3A3A4C" Padding="6,4" FontSize="11" Margin="0,0,0,4" />
                                 <DockPanel Margin="0,2">
@@ -454,6 +542,7 @@
                                             <StackPanel>
                                                 <TextBlock Text="GEOMETRY DIAGNOSTICS" FontSize="11" FontWeight="Bold" Foreground="#00CEC9" Margin="0,0,0,8" />
 
+                                                <Button Content="Chọn ảnh skin PNG…" Command="{Binding SelectBedrockSkinCommand}" Margin="0,0,0,6" />
                                                 <!-- Missing Texture Warning Banner -->
                                                 <Border Background="#3D1A1A" BorderBrush="#E17055" BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,8"
                                                         Visibility="{Binding BedrockWorkspace.HasMissingTextureWarning, Converter={StaticResource BoolToVis}}">
@@ -461,6 +550,19 @@
                                                         <TextBlock Text="⚠️ " FontSize="11" VerticalAlignment="Center" />
                                                         <TextBlock Text="{Binding BedrockWorkspace.MissingTextureWarningMessage}" FontSize="10" FontWeight="SemiBold" Foreground="#FAB1A0" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                     </StackPanel>
+                                                </Border>
+
+                                                <!-- Invalid / Incomplete Cube Warning Banner -->
+                                                <Border Background="#382A14" BorderBrush="{StaticResource Brush.StatusWarning}" BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,8"
+                                                        Visibility="{Binding BedrockWorkspace.HasInvalidCubeWarning, Converter={StaticResource BoolToVis}}">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="⚠ " FontSize="11" Foreground="{StaticResource Brush.StatusWarning}" FontWeight="Bold" VerticalAlignment="Top" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding BedrockWorkspace.InvalidCubeWarningMessage}" FontSize="10" FontWeight="SemiBold" Foreground="#F3F4F8" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                    </Grid>
                                                 </Border>
 
                                                 <!-- 1. Total Geometries -->
@@ -701,7 +803,7 @@
                             </Border>
                         </Grid>
 
-                        <!-- WORKSPACE D: POLYGON MESH WORKSPACE (Default / Wavefront OBJ / Blender-like) -->
+                        <!-- WORKSPACE D: POLYGON MESH WORKSPACE (Default / Blender-like) -->
                         <Grid x:Name="MeshWorkspacePanel">
                             <Grid.Style>
                                 <Style TargetType="Grid">
@@ -729,7 +831,15 @@
                             <!-- Hierarchy & Bones Tabs -->
                             <TabControl Grid.Row="0" Background="Transparent" BorderThickness="0">
                                 <TabItem Header="Hierarchy" Foreground="#E0E0E0">
-                                    <TreeView ItemsSource="{Binding Hierarchy.RootNodes}" Background="Transparent" BorderThickness="0" Foreground="#E0E0E0" Padding="4">
+                                    <TreeView ItemsSource="{Binding Hierarchy.RootNodes}"
+                                              SelectedItemChanged="OnMeshHierarchySelectedItemChanged"
+                                              Background="Transparent" BorderThickness="0" Foreground="#E0E0E0" Padding="4">
+                                        <TreeView.ItemContainerStyle>
+                                            <Style TargetType="TreeViewItem">
+                                                <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                            </Style>
+                                        </TreeView.ItemContainerStyle>
                                         <TreeView.ItemTemplate>
                                             <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                                                 <StackPanel Orientation="Horizontal" Margin="2">
@@ -770,8 +880,33 @@
                                         </Grid>
                                         <Grid Margin="0,2">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Type:" Foreground="#888888" FontSize="11" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Inspector.ElementType}" Foreground="#E0E0E0" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                             <TextBlock Text="Stats:" Foreground="#888888" FontSize="11" />
                                             <TextBlock Grid.Column="1" Text="{Binding Inspector.TriangleCount, StringFormat='{}{0:N0} tris'}" Foreground="#55EFC4" FontSize="11" />
+                                        </Grid>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Vertices:" Foreground="#888888" FontSize="11" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Inspector.VertexCount, StringFormat='{}{0:N0} verts'}" Foreground="#74B9FF" FontSize="11" />
+                                        </Grid>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Bounds:" Foreground="#888888" FontSize="11" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Inspector.BoundsSizeDisplay}" Foreground="#A29BFE" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Material:" Foreground="#888888" FontSize="11" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Inspector.MaterialName}" Foreground="#FDCB6E" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Inspector.MaterialName}" />
+                                        </Grid>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Texture:" Foreground="#888888" FontSize="11" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Inspector.TextureSummary}" Foreground="#E0E0E0" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Inspector.TextureSummary}" />
                                         </Grid>
 
                                         <Separator Background="#2A2A36" Margin="0,8" />

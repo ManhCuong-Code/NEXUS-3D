@@ -60,7 +60,6 @@ public sealed class DataLossAnalyzer : IDataLossAnalyzer
         if (!string.IsNullOrWhiteSpace(formatId))
         {
             if (formatId.Contains("Schematic", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.Schematic;
-            if (formatId.Contains("Obj", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.Obj;
             if (formatId.Contains("Voxel", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.VoxelJson;
             if (formatId.Contains("Bedrock", StringComparison.OrdinalIgnoreCase)) return ModelFormatType.BedrockGeometry;
         }
@@ -68,7 +67,6 @@ public sealed class DataLossAnalyzer : IDataLossAnalyzer
         // Infer from scene contents
         if (scene.Skeletons.Count > 0) return ModelFormatType.BedrockGeometry;
         if (scene.Graph.Traverse().Any(n => n.Object?.VoxelGrids.Count > 0)) return ModelFormatType.Schematic;
-        if (scene.Graph.Traverse().Any(n => n.Object?.Meshes.Count > 0)) return ModelFormatType.Obj;
 
         return ModelFormatType.Unknown;
     }

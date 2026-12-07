@@ -129,7 +129,8 @@ public sealed partial class RenderSettingsViewModel : ObservableObject
             ShowBones: ShowBones,
             ShowTextures: ShowTextures,
             BackgroundColorHex: BackgroundColorHex,
-            NormalScale: NormalScale);
+            NormalScale: NormalScale,
+            BlockResourcePack: _renderService.Settings.BlockResourcePack);
 
         _renderService.UpdateSettings(settings);
         CurrentSettings = settings;

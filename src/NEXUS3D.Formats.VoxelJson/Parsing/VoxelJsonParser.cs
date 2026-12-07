@@ -177,13 +177,23 @@ public sealed class VoxelJsonParser
                 break;
         }
 
-        int rawCount = document.Voxels.Count;
-        document.Voxels = VoxelJsonValidator.ApplyDuplicatePolicy(
-            document.Voxels,
-            options.DuplicatePolicy,
-            diagnostics,
-            filePath,
-            out int duplicateCount);
+        bool cuboids = dialect == VoxelJsonDialect.MinecraftBlockModelCuboids;
+        string arrayName = cuboids ? "elements" : "voxels";
+        int rawCount = root.TryGetProperty(arrayName, out var array) && array.ValueKind == JsonValueKind.Array
+            ? array.GetArrayLength() : 0;
+        int duplicateCount = 0;
+        if (!cuboids)
+        {
+            document.Voxels = VoxelJsonValidator.ApplyDuplicatePolicy(
+                document.Voxels, options.DuplicatePolicy, diagnostics, filePath, out duplicateCount);
+        }
+
+        if (rawCount != document.Voxels.Count)
+        {
+            diagnostics.Insert(0, new JsonFormatDiagnostic("PARTIAL_IMPORT",
+                $"Đã nạp {document.Voxels.Count}/{rawCount} phần tử, thiếu {rawCount - document.Voxels.Count}.",
+                IsError: false, FilePath: filePath, JsonPath: $"$.{arrayName}"));
+        }
 
         IReadOnlyList<JsonFormatDiagnostic> validationDiagnostics = _validator.Validate(document, options, filePath);
         foreach (JsonFormatDiagnostic diag in validationDiagnostics)

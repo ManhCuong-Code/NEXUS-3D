@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using NEXUS3D.Domain.Coordinates;
 using NEXUS3D.Domain.Materials;
@@ -49,13 +50,15 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
             {
                 var severity = diag.IsError ? ValidationSeverity.Error : ValidationSeverity.Warning;
                 issues.Add(new ValidationIssue(diag.Code, diag.Message, severity, diag.JsonPath));
-                if (!diag.IsError)
+                if (!diag.IsError || !options.StrictMode)
                 {
                     warnings.Add(new WarningRecord
                     {
                         Code = diag.Code,
                         Message = diag.Message,
-                        SourceComponent = nameof(BedrockGeometryToSceneConverter)
+                        SourceComponent = !string.IsNullOrWhiteSpace(diag.JsonPath)
+                            ? diag.JsonPath
+                            : nameof(BedrockGeometryToSceneConverter)
                     });
                 }
             }
@@ -101,6 +104,7 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
         int preservedExtensions = document.RootExtensionData.Count;
 
         var materialByName = new Dictionary<string, MaterialData>(StringComparer.OrdinalIgnoreCase);
+        var attachedAsRootPerGeo = new List<bool[]>(document.Geometries.Count);
 
         for (int gIdx = 0; gIdx < document.Geometries.Count; gIdx++)
         {
@@ -122,11 +126,53 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
             var skeleton = new SkeletonData(geoId);
             geoRootObj.SkeletonId = skeleton.Id;
 
-            var bedrockBoneByName = geo.Bones.ToDictionary(b => b.Name, StringComparer.Ordinal);
+            var bedrockBoneByName = new Dictionary<string, (BedrockBone Bone, int Index, Vector3D SafePivot)>(StringComparer.Ordinal);
+            var boneIndexByRef = new Dictionary<BedrockBone, int>(ReferenceEqualityComparer.Instance);
+            var safeBonePivots = new Vector3D[geo.Bones.Count];
+
+            for (int bIdx = 0; bIdx < geo.Bones.Count; bIdx++)
+            {
+                BedrockBone bone = geo.Bones[bIdx];
+                boneIndexByRef[bone] = bIdx;
+
+                Vector3D safePivot = bone.Pivot.IsFinite() ? bone.Pivot : Vector3D.Zero;
+                safeBonePivots[bIdx] = safePivot;
+
+                if (!bone.Pivot.IsFinite())
+                {
+                    warnings.Add(new WarningRecord
+                    {
+                        Code = JsonFormatErrorCodes.InvalidNumericValue,
+                        Message = $"Bone '{(!string.IsNullOrWhiteSpace(bone.Name) ? bone.Name : $"bone_{bIdx}")}' (index {bIdx}) has non-finite pivot; defaulting to [0, 0, 0].",
+                        SourceComponent = $"{geoId}.bones[{bIdx}].pivot"
+                    });
+                }
+
+                if (string.IsNullOrWhiteSpace(bone.Name))
+                {
+                    warnings.Add(new WarningRecord
+                    {
+                        Code = JsonFormatErrorCodes.MissingRequiredProperty,
+                        Message = $"Bone at index {bIdx} in geometry '{geoId}' has an empty or missing 'name'; using fallback 'bone_{bIdx}'.",
+                        SourceComponent = $"{geoId}.bones[{bIdx}].name"
+                    });
+                }
+                else if (!bedrockBoneByName.TryAdd(bone.Name, (bone, bIdx, safePivot)))
+                {
+                    warnings.Add(new WarningRecord
+                    {
+                        Code = JsonFormatErrorCodes.DuplicateIdentifierOrCoordinate,
+                        Message = $"Duplicate bone name '{bone.Name}' at index {bIdx} in geometry '{geoId}'.",
+                        SourceComponent = $"{geoId}.bones[{bIdx}].name"
+                    });
+                }
+            }
 
             // Pre-allocate BoneData & SceneNode for every bone in original declaration order
-            var boneDataByName = new Dictionary<string, BoneData>(StringComparer.Ordinal);
-            var boneNodeByName = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
+            var boneDataByIndex = new BoneData[geo.Bones.Count];
+            var boneNodeByIndex = new SceneNode[geo.Bones.Count];
+            var boneUsmPivots = new Vector3D[geo.Bones.Count];
+            var boneIsAttachedAsRoot = new bool[geo.Bones.Count];
 
             for (int bIdx = 0; bIdx < geo.Bones.Count; bIdx++)
             {
@@ -140,22 +186,61 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                 }
 
                 string boneName = !string.IsNullOrWhiteSpace(bone.Name) ? bone.Name : $"bone_{bIdx}";
-                Vector3D usmPivot = BedrockCoordinateConverter.BedrockPositionToUsm(bone.Pivot);
-                Vector3D usmRotEuler = BedrockCoordinateConverter.BedrockRotationToUsmEuler(bone.Rotation);
-                QuaternionD usmRotQuat = BedrockCoordinateConverter.BedrockRotationToUsmQuaternion(bone.Rotation);
+                Vector3D safeBonePivot = safeBonePivots[bIdx];
+
+                Vector3D rawEffectiveRot = bone.EffectiveRotation;
+                Vector3D safeBoneRot = rawEffectiveRot.IsFinite() ? rawEffectiveRot : Vector3D.Zero;
+                if (!rawEffectiveRot.IsFinite())
+                {
+                    warnings.Add(new WarningRecord
+                    {
+                        Code = JsonFormatErrorCodes.InvalidNumericValue,
+                        Message = $"Bone '{boneName}' (index {bIdx}) has non-finite rotation; defaulting to [0, 0, 0].",
+                        SourceComponent = $"{geoId}.bones[{bIdx}].rotation"
+                    });
+                }
+
+                Vector3D usmPivot = BedrockCoordinateConverter.BedrockPositionToUsm(safeBonePivot);
+                Vector3D usmRotEuler = BedrockCoordinateConverter.BedrockRotationToUsmEuler(safeBoneRot);
+                QuaternionD usmRotQuat = BedrockCoordinateConverter.BedrockRotationToUsmQuaternion(safeBoneRot);
+                boneUsmPivots[bIdx] = usmPivot;
 
                 // Hierarchical local transform:
-                // - Root bone: local position is bone.pivot in USM space
+                // - Root bone (or self/missing parent): local position is bone.pivot in USM space
                 // - Child bone: local position is (bone.pivot - parent.pivot) in USM space
+                bool isSelfParent = !string.IsNullOrWhiteSpace(bone.Parent) &&
+                                    !string.IsNullOrWhiteSpace(bone.Name) &&
+                                    string.Equals(bone.Parent, bone.Name, StringComparison.Ordinal);
+
                 Vector3D localPosition;
-                if (!string.IsNullOrWhiteSpace(bone.Parent) &&
-                    bedrockBoneByName.TryGetValue(bone.Parent, out BedrockBone? parentBone))
+                if (isSelfParent)
                 {
-                    localPosition = BedrockCoordinateConverter.BedrockPositionToUsm(bone.Pivot - parentBone.Pivot);
+                    localPosition = usmPivot;
+                    warnings.Add(new WarningRecord
+                    {
+                        Code = JsonFormatErrorCodes.BrokenReferenceOrHierarchy,
+                        Message = $"Bone '{boneName}' (index {bIdx}) references itself as parent; attaching as root bone.",
+                        SourceComponent = $"{geoId}.bones[{bIdx}].parent"
+                    });
+                }
+                else if (!string.IsNullOrWhiteSpace(bone.Parent) &&
+                         bedrockBoneByName.TryGetValue(bone.Parent, out var parentEntry) &&
+                         parentEntry.Index != bIdx)
+                {
+                    localPosition = BedrockCoordinateConverter.BedrockPositionToUsm(safeBonePivot - parentEntry.SafePivot);
                 }
                 else
                 {
                     localPosition = usmPivot;
+                    if (!string.IsNullOrWhiteSpace(bone.Parent))
+                    {
+                        warnings.Add(new WarningRecord
+                        {
+                            Code = JsonFormatErrorCodes.BrokenReferenceOrHierarchy,
+                            Message = $"Bone '{boneName}' (index {bIdx}) references missing parent '{bone.Parent}'; attaching as root bone.",
+                            SourceComponent = $"{geoId}.bones[{bIdx}].parent"
+                        });
+                    }
                 }
 
                 var boneTransform = new Transform3D(localPosition, usmRotQuat, Vector3D.One);
@@ -172,11 +257,25 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                 {
                     totalLocators++;
                     preservedExtensions += locator.ExtensionData.Count;
+                    Vector3D safeLocOffset = locator.Offset.IsFinite() ? locator.Offset : Vector3D.Zero;
+                    Vector3D? safeLocRot = locator.Rotation.HasValue && locator.Rotation.Value.IsFinite()
+                        ? locator.Rotation
+                        : null;
+                    if (!locator.HasValidCoordinates)
+                    {
+                        warnings.Add(new WarningRecord
+                        {
+                            Code = JsonFormatErrorCodes.InvalidNumericValue,
+                            Message = $"Locator '{locName}' on bone '{boneName}' has non-finite offset or rotation; clamping invalid values.",
+                            SourceComponent = $"{geoId}.bones[{bIdx}].locators['{locName}']"
+                        });
+                    }
+
                     usmBone.Locators.Add(new BoneLocator(
                         locName,
-                        BedrockCoordinateConverter.BedrockPositionToUsm(locator.Offset),
-                        locator.Rotation.HasValue
-                            ? BedrockCoordinateConverter.BedrockRotationToUsmEuler(locator.Rotation.Value)
+                        BedrockCoordinateConverter.BedrockPositionToUsm(safeLocOffset),
+                        safeLocRot.HasValue
+                            ? BedrockCoordinateConverter.BedrockRotationToUsmEuler(safeLocRot.Value)
                             : null,
                         locator.IgnoreInheritedScale));
                 }
@@ -185,9 +284,10 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                 {
                     SkeletonId = skeleton.Id
                 };
+                boneSceneObj.Properties["bedrock.geometryIndex"] = JsonSerializer.SerializeToElement(gIdx);
                 boneSceneObj.Properties["bedrock.boneOrderIndex"] = JsonSerializer.SerializeToElement(bIdx);
-                boneSceneObj.Properties["bedrock.rawPivot"] = JsonSerializer.SerializeToElement(new[] { bone.Pivot.X, bone.Pivot.Y, bone.Pivot.Z });
-                boneSceneObj.Properties["bedrock.rawRotation"] = JsonSerializer.SerializeToElement(new[] { bone.Rotation.X, bone.Rotation.Y, bone.Rotation.Z });
+                boneSceneObj.Properties["bedrock.rawPivot"] = JsonSerializer.SerializeToElement(new[] { safeBonePivot.X, safeBonePivot.Y, safeBonePivot.Z });
+                boneSceneObj.Properties["bedrock.rawRotation"] = JsonSerializer.SerializeToElement(new[] { safeBoneRot.X, safeBoneRot.Y, safeBoneRot.Z });
 
                 var boneNode = new SceneNode(boneName, boneSceneObj)
                 {
@@ -195,8 +295,48 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                     IsVisible = bone.NeverRender != true
                 };
 
+                if (bone.MalformedCubeEntryCount > 0)
+                {
+                    totalCubes += bone.MalformedCubeEntryCount;
+                    errorCubes += bone.MalformedCubeEntryCount;
+
+                    IEnumerable<int> malIndices = bone.MalformedCubeIndices.Count == bone.MalformedCubeEntryCount
+                        ? bone.MalformedCubeIndices
+                        : Enumerable.Range(0, bone.MalformedCubeEntryCount);
+
+                    foreach (int malIdx in malIndices)
+                    {
+                        string malMsg = $"Bone '{boneName}' cube index {malIdx} is malformed (not a JSON object) and was skipped; valid cubes were still built.";
+                        warnings.Add(new WarningRecord
+                        {
+                            Code = "BEDROCK_INVALID_CUBE",
+                            Message = malMsg,
+                            SourceComponent = $"{geoId}.bones[{bIdx}].cubes[{malIdx}]"
+                        });
+                        issues.Add(new ValidationIssue(
+                            "BEDROCK_INVALID_CUBE",
+                            malMsg,
+                            options.StrictMode ? ValidationSeverity.Error : ValidationSeverity.Warning,
+                            $"{geoId}.bones[{bIdx}].cubes[{malIdx}]"));
+                    }
+                }
+
                 if (options.GenerateCubeMeshes)
                 {
+                    BedrockBone effectiveBoneForMesh = bone.Pivot.IsFinite()
+                        ? bone
+                        : new BedrockBone
+                        {
+                            Name = boneName,
+                            Parent = bone.Parent,
+                            Pivot = safeBonePivot,
+                            Rotation = safeBoneRot,
+                            Mirror = bone.Mirror,
+                            Inflate = bone.Inflate
+                        };
+
+                    int validCubeIndexInBone = 0;
+
                     for (int cIdx = 0; cIdx < bone.Cubes.Count; cIdx++)
                     {
                         BedrockCube cube = bone.Cubes[cIdx];
@@ -217,9 +357,23 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                             }
                         }
 
-                        if (!cube.HasValidOrigin || !cube.HasValidSize)
+                        IReadOnlyList<string> invalidFields = cube.GetInvalidFields(bone);
+                        if (invalidFields.Count > 0)
                         {
                             errorCubes++;
+                            string fieldsList = string.Join(", ", invalidFields);
+                            string invalidMsg = $"Bone '{boneName}' cube index {cIdx} is invalid or incomplete (invalid/missing: {fieldsList}) and was skipped; valid cubes were still built.";
+                            warnings.Add(new WarningRecord
+                            {
+                                Code = "BEDROCK_INVALID_CUBE",
+                                Message = invalidMsg,
+                                SourceComponent = $"{geoId}.bones[{bIdx}].cubes[{cIdx}]"
+                            });
+                            issues.Add(new ValidationIssue(
+                                "BEDROCK_INVALID_CUBE",
+                                invalidMsg,
+                                options.StrictMode ? ValidationSeverity.Error : ValidationSeverity.Warning,
+                                $"{geoId}.bones[{bIdx}].cubes[{cIdx}]"));
                             continue;
                         }
 
@@ -239,7 +393,7 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
 
                         MeshData cubeMesh = BedrockCoordinateConverter.BuildCubeMesh(
                             cube,
-                            bone,
+                            effectiveBoneForMesh,
                             geo.Description,
                             cubeName,
                             cubeMat.Id);
@@ -253,15 +407,20 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                             SkeletonId = skeleton.Id
                         };
                         cubeSceneObj.Meshes.Add(cubeMesh);
+                        foreach (var key in new[] { "nexus_block", "color" })
+                            if (cube.ExtensionData.TryGet(key, out var value))
+                                cubeSceneObj.Properties[key] = value;
 
                         Guid cubeId = cubeSceneObj.Id;
-                        Vector3D cubePivot = cube.Pivot ?? bone.Pivot;
+                        Vector3D cubePivot = cube.Pivot ?? safeBonePivot;
                         Vector3D cubeRotation = cube.Rotation ?? Vector3D.Zero;
                         double cubeInflate = cube.Inflate ?? bone.Inflate ?? 0.0;
                         bool cubeMirror = cube.Mirror ?? bone.Mirror ?? false;
                         string uvDescription = cube.Uv?.Mode == BedrockUvMode.PerFaceUv
                             ? "PerFace"
-                            : (cube.Uv?.Mode == BedrockUvMode.BoxUv ? $"[{cube.Uv.BoxUvOffset.X:F1}, {cube.Uv.BoxUvOffset.Y:F1}]" : "None");
+                            : (cube.Uv?.Mode == BedrockUvMode.BoxUv
+                                ? $"[{cube.Uv.BoxUvOffset.X.ToString("G15", CultureInfo.InvariantCulture)}, {cube.Uv.BoxUvOffset.Y.ToString("G15", CultureInfo.InvariantCulture)}]"
+                                : "None");
 
                         // Full cube metadata properties
                         cubeSceneObj.Properties["CubeId"] = JsonSerializer.SerializeToElement(cubeId.ToString());
@@ -279,8 +438,11 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                         cubeSceneObj.Properties["Mirror"] = JsonSerializer.SerializeToElement(cubeMirror);
                         cubeSceneObj.Properties["Material"] = JsonSerializer.SerializeToElement(cubeMat.Name);
 
+                        cubeSceneObj.Properties["bedrock.geometryIndex"] = JsonSerializer.SerializeToElement(gIdx);
+                        cubeSceneObj.Properties["bedrock.boneOrderIndex"] = JsonSerializer.SerializeToElement(bIdx);
                         cubeSceneObj.Properties["bedrock.cubeId"] = JsonSerializer.SerializeToElement(cubeId.ToString());
                         cubeSceneObj.Properties["bedrock.cubeIndex"] = JsonSerializer.SerializeToElement(cIdx);
+                        cubeSceneObj.Properties["bedrock.validCubeIndex"] = JsonSerializer.SerializeToElement(validCubeIndexInBone);
                         cubeSceneObj.Properties["bedrock.name"] = JsonSerializer.SerializeToElement(cubeName);
                         cubeSceneObj.Properties["bedrock.geometryId"] = JsonSerializer.SerializeToElement(geoId);
                         cubeSceneObj.Properties["bedrock.boneId"] = JsonSerializer.SerializeToElement(usmBone.Id.ToString());
@@ -312,13 +474,14 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
 
                         boneNode.AddChild(cubeNode);
                         generatedMeshes++;
+                        validCubeIndexInBone++;
                     }
 
                     if (bone.PolyMesh is { Positions.Count: > 0 } polyMesh)
                     {
                         totalPolyMeshes++;
                         preservedExtensions += polyMesh.ExtensionData.Count;
-                        MeshData? convertedPoly = BuildPolyMesh(polyMesh, $"{boneName}_polymesh", defaultGeoMaterial.Id, bone);
+                        MeshData? convertedPoly = BuildPolyMesh(polyMesh, $"{boneName}_polymesh", defaultGeoMaterial.Id, safeBonePivot, boneName, $"{geoId}.bones[{bIdx}]", warnings);
                         if (convertedPoly is not null)
                         {
                             totalFaces += convertedPoly.Faces.Count;
@@ -333,56 +496,101 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                 else
                 {
                     totalCubes += bone.Cubes.Count;
+                    foreach (BedrockCube cube in bone.Cubes)
+                    {
+                        if (cube.IsValidForConversion(bone)) validCubes++;
+                        else errorCubes++;
+                    }
                     if (bone.PolyMesh is not null) totalPolyMeshes++;
                 }
 
                 skeleton.Bones.Add(usmBone);
-                boneDataByName.TryAdd(boneName, usmBone);
-                boneNodeByName.TryAdd(boneName, boneNode);
+                boneDataByIndex[bIdx] = usmBone;
+                boneNodeByIndex[bIdx] = boneNode;
             }
 
             // Wire parent-child relationships using topological order so out-of-order parent declarations work seamlessly
-            IReadOnlyList<BedrockBone> topologicalBones = geo.GetTopologicalBones();
-            foreach (BedrockBone bone in topologicalBones)
+            var wiredIndices = new bool[geo.Bones.Count];
+            var wiringOrder = new List<int>(geo.Bones.Count);
+            foreach (BedrockBone topoBone in geo.GetTopologicalBones())
             {
-                if (string.IsNullOrWhiteSpace(bone.Name) ||
-                    !boneDataByName.TryGetValue(bone.Name, out BoneData? childBoneData) ||
-                    !boneNodeByName.TryGetValue(bone.Name, out SceneNode? childNode))
+                if (boneIndexByRef.TryGetValue(topoBone, out int topoIdx) && !wiredIndices[topoIdx])
+                {
+                    wiringOrder.Add(topoIdx);
+                    wiredIndices[topoIdx] = true;
+                }
+            }
+
+            for (int bIdx = 0; bIdx < geo.Bones.Count; bIdx++)
+            {
+                if (!wiredIndices[bIdx])
+                {
+                    wiringOrder.Add(bIdx);
+                }
+            }
+
+            foreach (int bIdx in wiringOrder)
+            {
+                BedrockBone bone = geo.Bones[bIdx];
+                BoneData childBoneData = boneDataByIndex[bIdx];
+                SceneNode childNode = boneNodeByIndex[bIdx];
+
+                if (childNode.ParentId.HasValue)
                 {
                     continue;
                 }
 
-                if (!string.IsNullOrWhiteSpace(bone.Parent) &&
-                    boneDataByName.TryGetValue(bone.Parent, out BoneData? parentBoneData) &&
-                    boneNodeByName.TryGetValue(bone.Parent, out SceneNode? parentNode) &&
-                    !ReferenceEquals(parentNode, childNode))
-                {
-                    childBoneData.ParentBoneId = parentBoneData.Id;
-                    if (!parentBoneData.ChildBoneIds.Contains(childBoneData.Id))
-                    {
-                        parentBoneData.ChildBoneIds.Add(childBoneData.Id);
-                    }
+                bool isSelfParent = !string.IsNullOrWhiteSpace(bone.Parent) &&
+                                    !string.IsNullOrWhiteSpace(bone.Name) &&
+                                    string.Equals(bone.Parent, bone.Name, StringComparison.Ordinal);
 
-                    if (!childNode.ParentId.HasValue)
+                if (!isSelfParent &&
+                    !string.IsNullOrWhiteSpace(bone.Parent) &&
+                    bedrockBoneByName.TryGetValue(bone.Parent, out var parentEntry) &&
+                    parentEntry.Index != bIdx)
+                {
+                    BoneData parentBoneData = boneDataByIndex[parentEntry.Index];
+                    SceneNode parentNode = boneNodeByIndex[parentEntry.Index];
+
+                    if (scene.Graph.AddNode(parentNode, childNode))
                     {
-                        scene.Graph.AddNode(parentNode, childNode);
+                        childBoneData.ParentBoneId = parentBoneData.Id;
+                        if (!parentBoneData.ChildBoneIds.Contains(childBoneData.Id))
+                        {
+                            parentBoneData.ChildBoneIds.Add(childBoneData.Id);
+                        }
+                    }
+                    else
+                    {
+                        // Cycle or unadded parent fallback: attach directly under geoRootNode with root-relative pivot
+                        childNode.LocalTransform.Position = boneUsmPivots[bIdx];
+                        childBoneData.LocalTransform.Position = boneUsmPivots[bIdx];
+                        scene.Graph.AddNode(geoRootNode, childNode);
+                        skeleton.RootBoneId ??= childBoneData.Id;
+                        boneIsAttachedAsRoot[bIdx] = true;
+
+                        warnings.Add(new WarningRecord
+                        {
+                            Code = JsonFormatErrorCodes.BrokenReferenceOrHierarchy,
+                            Message = $"Bone '{childBoneData.Name}' (index {bIdx}) could not attach to parent '{bone.Parent}' (cycle or hierarchy conflict); attached as root bone.",
+                            SourceComponent = $"{geoId}.bones[{bIdx}].parent"
+                        });
                     }
                 }
                 else
                 {
                     skeleton.RootBoneId ??= childBoneData.Id;
-                    if (!childNode.ParentId.HasValue)
-                    {
-                        scene.Graph.AddNode(geoRootNode, childNode);
-                    }
+                    scene.Graph.AddNode(geoRootNode, childNode);
+                    boneIsAttachedAsRoot[bIdx] = true;
                 }
             }
 
+            attachedAsRootPerGeo.Add(boneIsAttachedAsRoot);
             scene.Skeletons.Add(skeleton);
         }
 
-        // Preserve full lossless Bedrock Geometry document snapshot in ExtensionData
-        AttachDocumentExtensionData(scene, document, options.PreserveRawData);
+        // Preserve sanitized Bedrock Geometry document snapshot in ExtensionData
+        AttachDocumentExtensionData(scene, document, attachedAsRootPerGeo, options.PreserveRawData);
 
         lossReport.RecordSupported("BedrockGeometry", $"Converted {document.Geometries.Count} Bedrock geometry definition(s), {totalBones} bone(s) ({bonesWithParent} with parent), {totalCubes} cube(s) ({validCubes} valid, {errorCubes} invalid, {cubesWithUv} with UV), and {totalLocators} locator(s).");
         lossReport.RecordSupported("BedrockGeometryDiagnostics", $"Diagnostics: {document.Geometries.Count} geometries, {totalBones} bones, {totalCubes} cubes, {generatedMeshes} meshes, {totalFaces} faces, {totalVertices} vertices, {totalTriangles} triangles.");
@@ -395,9 +603,13 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
         diagExt.Values["totalGeometries"] = JsonSerializer.SerializeToElement(document.Geometries.Count);
         diagExt.Values["totalBones"] = JsonSerializer.SerializeToElement(totalBones);
         diagExt.Values["totalCubes"] = JsonSerializer.SerializeToElement(totalCubes);
+        diagExt.Values["sourceCubeCount"] = JsonSerializer.SerializeToElement(totalCubes);
         diagExt.Values["validCubes"] = JsonSerializer.SerializeToElement(validCubes);
         diagExt.Values["errorCubes"] = JsonSerializer.SerializeToElement(errorCubes);
+        diagExt.Values["invalidCubeCount"] = JsonSerializer.SerializeToElement(errorCubes);
         diagExt.Values["meshes"] = JsonSerializer.SerializeToElement(generatedMeshes);
+        diagExt.Values["generatedMeshCount"] = JsonSerializer.SerializeToElement(generatedMeshes);
+        diagExt.Values["warningCount"] = JsonSerializer.SerializeToElement(warnings.Count);
         diagExt.Values["faces"] = JsonSerializer.SerializeToElement(totalFaces);
         diagExt.Values["vertices"] = JsonSerializer.SerializeToElement(totalVertices);
         diagExt.Values["triangles"] = JsonSerializer.SerializeToElement(totalTriangles);
@@ -432,16 +644,33 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
             Issues = issues
         };
 
+        if (options.SourceFileName is { } source && source.EndsWith(".geo.json", StringComparison.OrdinalIgnoreCase))
+        {
+            string skin = source[..^".geo.json".Length] + ".png";
+            if (File.Exists(skin))
+            {
+                foreach (var material in scene.Materials.Materials)
+                    material.CustomProperties["diffuseTexture"] = JsonSerializer.SerializeToElement(Path.GetFullPath(skin));
+            }
+        }
+
         return (scene, report);
     }
 
     private static void AttachDocumentExtensionData(
         Scene3D scene,
         BedrockGeometryDocument document,
+        IReadOnlyList<bool[]> attachedAsRootPerGeo,
         bool preserveRawData)
     {
+        BedrockGeometryDocument sanitizedDocument = BuildSanitizedSnapshotDocument(document, attachedAsRootPerGeo, preserveRawData);
+        if (sanitizedDocument.Geometries.Count == 0)
+        {
+            return;
+        }
+
         var exporter = new BedrockGeometryExporter();
-        string canonicalJson = exporter.ExportToString(document, new BedrockGeometryWriteOptions
+        string canonicalJson = exporter.ExportToString(sanitizedDocument, new BedrockGeometryWriteOptions
         {
             PrettyPrint = false,
             PreserveOrder = true,
@@ -452,10 +681,154 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
 
         using JsonDocument jsonDoc = JsonDocument.Parse(canonicalJson);
         var ext = new ExtensionData(ExtensionNamespace);
-        ext.Values["formatVersion"] = JsonSerializer.SerializeToElement(document.FormatVersion);
-        ext.Values["schemaFamily"] = JsonSerializer.SerializeToElement(document.SchemaFamily.ToString());
+        ext.Values["formatVersion"] = JsonSerializer.SerializeToElement(sanitizedDocument.FormatVersion);
+        ext.Values["schemaFamily"] = JsonSerializer.SerializeToElement(sanitizedDocument.SchemaFamily.ToString());
         ext.Values["documentSnapshot"] = jsonDoc.RootElement.Clone();
         scene.Metadata.AddExtension(ext);
+    }
+
+    private static BedrockGeometryDocument BuildSanitizedSnapshotDocument(
+        BedrockGeometryDocument source,
+        IReadOnlyList<bool[]> attachedAsRootPerGeo,
+        bool preserveRawData)
+    {
+        string formatVersion = !string.IsNullOrWhiteSpace(source.FormatVersion) ? source.FormatVersion : "1.12.0";
+        BedrockGeometrySchemaFamily schemaFamily = source.SchemaFamily != BedrockGeometrySchemaFamily.Unknown
+            ? source.SchemaFamily
+            : BedrockGeometrySchemaFamily.Intermediate1120;
+
+        var sanitized = new BedrockGeometryDocument
+        {
+            FormatVersion = formatVersion,
+            SchemaFamily = schemaFamily,
+            RootExtensionData = preserveRawData ? source.RootExtensionData.DeepClone() : new JsonExtensionData()
+        };
+
+        for (int gIdx = 0; gIdx < source.Geometries.Count; gIdx++)
+        {
+            Models.BedrockGeometry srcGeo = source.Geometries[gIdx];
+            bool[]? attachedAsRoot = gIdx < attachedAsRootPerGeo.Count ? attachedAsRootPerGeo[gIdx] : null;
+
+            var desc = new BedrockGeometryDescription
+            {
+                Identifier = !string.IsNullOrWhiteSpace(srcGeo.Description.Identifier)
+                    ? srcGeo.Description.Identifier
+                    : $"geometry.model_{gIdx}",
+                TextureWidth = srcGeo.Description.TextureWidth > 0 ? srcGeo.Description.TextureWidth : 64,
+                TextureHeight = srcGeo.Description.TextureHeight > 0 ? srcGeo.Description.TextureHeight : 64,
+                VisibleBoundsWidth = srcGeo.Description.VisibleBoundsWidth is double vbw && double.IsFinite(vbw) && vbw >= 0.0 ? vbw : null,
+                VisibleBoundsHeight = srcGeo.Description.VisibleBoundsHeight is double vbh && double.IsFinite(vbh) && vbh >= 0.0 ? vbh : null,
+                VisibleBoundsOffset = srcGeo.Description.VisibleBoundsOffset is Vector3D vbo && vbo.IsFinite() ? vbo : null,
+                ExtensionData = preserveRawData ? srcGeo.Description.ExtensionData.DeepClone() : new JsonExtensionData()
+            };
+
+            var sanitizedGeo = new Models.BedrockGeometry
+            {
+                Description = desc,
+                ParentGeometryIdentifier = srcGeo.ParentGeometryIdentifier,
+                Cape = srcGeo.Cape,
+                ExtensionData = preserveRawData ? srcGeo.ExtensionData.DeepClone() : new JsonExtensionData()
+            };
+
+            var seenNames = new HashSet<string>(StringComparer.Ordinal);
+            var resolvedNames = new string[srcGeo.Bones.Count];
+            for (int bIdx = 0; bIdx < srcGeo.Bones.Count; bIdx++)
+            {
+                string candidate = !string.IsNullOrWhiteSpace(srcGeo.Bones[bIdx].Name)
+                    ? srcGeo.Bones[bIdx].Name
+                    : $"bone_{bIdx}";
+
+                if (!seenNames.Add(candidate))
+                {
+                    int suffix = bIdx;
+                    string unique = $"{candidate}__dup_{suffix}";
+                    while (!seenNames.Add(unique))
+                    {
+                        suffix++;
+                        unique = $"{candidate}__dup_{suffix}";
+                    }
+                    candidate = unique;
+                }
+
+                resolvedNames[bIdx] = candidate;
+            }
+
+            var validBoneNameSet = new HashSet<string>(resolvedNames, StringComparer.Ordinal);
+
+            for (int bIdx = 0; bIdx < srcGeo.Bones.Count; bIdx++)
+            {
+                BedrockBone srcBone = srcGeo.Bones[bIdx];
+                string resolvedName = resolvedNames[bIdx];
+                bool forceRoot = attachedAsRoot is not null && bIdx < attachedAsRoot.Length && attachedAsRoot[bIdx];
+
+                string? parentName = null;
+                if (!forceRoot &&
+                    !string.IsNullOrWhiteSpace(srcBone.Parent) &&
+                    !string.Equals(srcBone.Parent, resolvedName, StringComparison.Ordinal) &&
+                    validBoneNameSet.Contains(srcBone.Parent))
+                {
+                    parentName = srcBone.Parent;
+                }
+
+                var sanitizedBone = new BedrockBone
+                {
+                    Name = resolvedName,
+                    Parent = parentName,
+                    Pivot = srcBone.Pivot.IsFinite() ? srcBone.Pivot : Vector3D.Zero,
+                    Rotation = srcBone.Rotation.IsFinite() ? srcBone.Rotation : Vector3D.Zero,
+                    HasExplicitRotation = srcBone.HasExplicitRotation,
+                    BindPoseRotation = srcBone.BindPoseRotation is Vector3D bpr && bpr.IsFinite() ? bpr : null,
+                    Mirror = srcBone.Mirror,
+                    Inflate = srcBone.Inflate is double bInf && double.IsFinite(bInf) ? bInf : null,
+                    Debug = srcBone.Debug,
+                    RenderGroupId = srcBone.RenderGroupId,
+                    Binding = srcBone.Binding,
+                    Material = srcBone.Material,
+                    NeverRender = srcBone.NeverRender,
+                    Reset = srcBone.Reset,
+                    ExtensionData = preserveRawData ? srcBone.ExtensionData.DeepClone() : new JsonExtensionData()
+                };
+
+                foreach (BedrockCube srcCube in srcBone.Cubes)
+                {
+                    if (!srcCube.IsValidForConversion(srcBone))
+                    {
+                        continue;
+                    }
+
+                    var clonedCube = srcCube.DeepClone();
+                    if (!preserveRawData)
+                    {
+                        clonedCube.ExtensionData = new JsonExtensionData();
+                    }
+                    sanitizedBone.Cubes.Add(clonedCube);
+                }
+
+                foreach ((string locKey, BedrockLocator locVal) in srcBone.Locators)
+                {
+                    if (!locVal.HasValidCoordinates)
+                    {
+                        continue;
+                    }
+                    sanitizedBone.Locators[locKey] = locVal.DeepClone();
+                }
+
+                if (srcBone.PolyMesh is { } srcPoly &&
+                    srcPoly.Positions.Count > 0 &&
+                    srcPoly.Positions.All(p => p.IsFinite()) &&
+                    srcPoly.Normals.All(n => n.IsFinite()) &&
+                    srcPoly.Uvs.All(uv => uv.IsFinite()))
+                {
+                    sanitizedBone.PolyMesh = srcPoly.DeepClone();
+                }
+
+                sanitizedGeo.Bones.Add(sanitizedBone);
+            }
+
+            sanitized.Geometries.Add(sanitizedGeo);
+        }
+
+        return sanitized;
     }
 
     private static MaterialData GetOrCreateMaterial(
@@ -474,15 +847,25 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
         return mat;
     }
 
-    private static MeshData? BuildPolyMesh(BedrockPolyMesh polyMesh, string meshName, Guid materialId, BedrockBone owningBone)
+    private static MeshData? BuildPolyMesh(
+        BedrockPolyMesh polyMesh,
+        string meshName,
+        Guid materialId,
+        Vector3D safeBonePivot,
+        string boneName,
+        string boneSourceComponent,
+        List<WarningRecord> warnings)
     {
         if (polyMesh.Positions.Count == 0)
         {
             return null;
         }
 
-        Vector3D usmBonePivot = BedrockCoordinateConverter.BedrockPositionToUsm(owningBone.Pivot);
+        Vector3D usmBonePivot = BedrockCoordinateConverter.BedrockPositionToUsm(safeBonePivot);
         var mesh = new MeshData(meshName, MeshTopology.Polygons);
+        bool warnedInvalidPos = false;
+        bool warnedInvalidAttr = false;
+
         if (polyMesh.Polys.Count > 0)
         {
             foreach (int[][] face in polyMesh.Polys)
@@ -492,49 +875,154 @@ public sealed class BedrockGeometryToSceneConverter : IBedrockGeometryToSceneCon
                     continue;
                 }
 
-                var faceIndices = new List<int>(face.Length);
+                var faceVertices = new List<Vertex>(face.Length);
+                bool faceValid = true;
+
                 foreach (int[] vertIndices in face)
                 {
-                    if (vertIndices.Length == 0) continue;
+                    if (vertIndices.Length == 0)
+                    {
+                        faceValid = false;
+                        break;
+                    }
+
                     int posIdx = vertIndices[0];
-                    if (posIdx < 0 || posIdx >= polyMesh.Positions.Count) continue;
+                    if (posIdx < 0 || posIdx >= polyMesh.Positions.Count)
+                    {
+                        faceValid = false;
+                        break;
+                    }
 
-                    Vector3D pos = BedrockCoordinateConverter.BedrockPositionToUsm(polyMesh.Positions[posIdx]) - usmBonePivot;
-                    Vector3D? norm = vertIndices.Length >= 2 && vertIndices[1] >= 0 && vertIndices[1] < polyMesh.Normals.Count
-                        ? BedrockCoordinateConverter.BedrockPositionToUsm(polyMesh.Normals[vertIndices[1]]).Normalize()
-                        : null;
-                    Vector2D? uv = vertIndices.Length >= 3 && vertIndices[2] >= 0 && vertIndices[2] < polyMesh.Uvs.Count
-                        ? polyMesh.Uvs[vertIndices[2]]
-                        : null;
+                    Vector3D rawPos = polyMesh.Positions[posIdx];
+                    if (!rawPos.IsFinite())
+                    {
+                        faceValid = false;
+                        if (!warnedInvalidPos)
+                        {
+                            warnedInvalidPos = true;
+                            warnings.Add(new WarningRecord
+                            {
+                                Code = "BEDROCK_INVALID_POLYMESH",
+                                Message = $"PolyMesh on bone '{boneName}' contains non-finite position(s); invalid polygon faces were skipped.",
+                                SourceComponent = $"{boneSourceComponent}.poly_mesh"
+                            });
+                        }
+                        break;
+                    }
 
-                    faceIndices.Add(mesh.Vertices.Count);
-                    mesh.Vertices.Add(new Vertex(pos, norm, uv));
+                    Vector3D pos = BedrockCoordinateConverter.BedrockPositionToUsm(rawPos) - usmBonePivot;
+
+                    Vector3D? norm = null;
+                    if (vertIndices.Length >= 2 && vertIndices[1] >= 0 && vertIndices[1] < polyMesh.Normals.Count)
+                    {
+                        Vector3D rawNorm = polyMesh.Normals[vertIndices[1]];
+                        if (rawNorm.IsFinite() && rawNorm.LengthSquared() > 1e-12)
+                        {
+                            norm = BedrockCoordinateConverter.BedrockDirectionToUsm(rawNorm).Normalize();
+                        }
+                        else if (!warnedInvalidAttr)
+                        {
+                            warnedInvalidAttr = true;
+                            warnings.Add(new WarningRecord
+                            {
+                                Code = "BEDROCK_INVALID_POLYMESH",
+                                Message = $"PolyMesh on bone '{boneName}' contains non-finite or zero-length normal(s); invalid normals were omitted.",
+                                SourceComponent = $"{boneSourceComponent}.poly_mesh.normals"
+                            });
+                        }
+                    }
+
+                    Vector2D? uv = null;
+                    if (vertIndices.Length >= 3 && vertIndices[2] >= 0 && vertIndices[2] < polyMesh.Uvs.Count)
+                    {
+                        Vector2D rawUv = polyMesh.Uvs[vertIndices[2]];
+                        if (rawUv.IsFinite())
+                        {
+                            uv = rawUv;
+                        }
+                        else if (!warnedInvalidAttr)
+                        {
+                            warnedInvalidAttr = true;
+                            warnings.Add(new WarningRecord
+                            {
+                                Code = "BEDROCK_INVALID_POLYMESH",
+                                Message = $"PolyMesh on bone '{boneName}' contains non-finite UV(s); invalid UVs were omitted.",
+                                SourceComponent = $"{boneSourceComponent}.poly_mesh.uvs"
+                            });
+                        }
+                    }
+
+                    faceVertices.Add(new Vertex(pos, norm, uv));
                 }
 
-                if (faceIndices.Count >= 3)
+                if (faceValid && faceVertices.Count >= 3)
                 {
+                    var faceIndices = new List<int>(faceVertices.Count);
+                    foreach (Vertex v in faceVertices)
+                    {
+                        faceIndices.Add(mesh.Vertices.Count);
+                        mesh.Vertices.Add(v);
+                    }
                     mesh.Faces.Add(new Face(faceIndices, materialId));
                 }
             }
         }
         else
         {
-            for (int i = 0; i < polyMesh.Positions.Count; i++)
+            for (int i = 0; i + 2 < polyMesh.Positions.Count; i += 3)
             {
-                Vector3D pos = BedrockCoordinateConverter.BedrockPositionToUsm(polyMesh.Positions[i]) - usmBonePivot;
-                Vector3D? norm = i < polyMesh.Normals.Count
-                    ? BedrockCoordinateConverter.BedrockPositionToUsm(polyMesh.Normals[i]).Normalize()
-                    : null;
-                Vector2D? uv = i < polyMesh.Uvs.Count ? polyMesh.Uvs[i] : null;
-                mesh.Vertices.Add(new Vertex(pos, norm, uv));
-            }
+                Vector3D p0 = polyMesh.Positions[i];
+                Vector3D p1 = polyMesh.Positions[i + 1];
+                Vector3D p2 = polyMesh.Positions[i + 2];
+                if (!p0.IsFinite() || !p1.IsFinite() || !p2.IsFinite())
+                {
+                    if (!warnedInvalidPos)
+                    {
+                        warnedInvalidPos = true;
+                        warnings.Add(new WarningRecord
+                        {
+                            Code = "BEDROCK_INVALID_POLYMESH",
+                            Message = $"PolyMesh on bone '{boneName}' contains non-finite position(s); invalid triangles were skipped.",
+                            SourceComponent = $"{boneSourceComponent}.poly_mesh"
+                        });
+                    }
+                    continue;
+                }
 
-            for (int i = 0; i + 2 < mesh.Vertices.Count; i += 3)
-            {
-                mesh.Faces.Add(new Face([i, i + 1, i + 2], materialId));
+                int baseIdx = mesh.Vertices.Count;
+                for (int k = 0; k < 3; k++)
+                {
+                    int idx = i + k;
+                    Vector3D pos = BedrockCoordinateConverter.BedrockPositionToUsm(polyMesh.Positions[idx]) - usmBonePivot;
+                    Vector3D? norm = null;
+                    if (idx < polyMesh.Normals.Count)
+                    {
+                        Vector3D rawNorm = polyMesh.Normals[idx];
+                        if (rawNorm.IsFinite() && rawNorm.LengthSquared() > 1e-12)
+                        {
+                            norm = BedrockCoordinateConverter.BedrockDirectionToUsm(rawNorm).Normalize();
+                        }
+                        else if (!warnedInvalidAttr)
+                        {
+                            warnedInvalidAttr = true;
+                            warnings.Add(new WarningRecord
+                            {
+                                Code = "BEDROCK_INVALID_POLYMESH",
+                                Message = $"PolyMesh on bone '{boneName}' contains non-finite or zero-length normal(s); invalid normals were omitted.",
+                                SourceComponent = $"{boneSourceComponent}.poly_mesh.normals"
+                            });
+                        }
+                    }
+                    Vector2D? uv = idx < polyMesh.Uvs.Count && polyMesh.Uvs[idx].IsFinite()
+                        ? polyMesh.Uvs[idx]
+                        : null;
+                    mesh.Vertices.Add(new Vertex(pos, norm, uv));
+                }
+
+                mesh.Faces.Add(new Face([baseIdx, baseIdx + 1, baseIdx + 2], materialId));
             }
         }
 
-        return mesh.Vertices.Count > 0 ? mesh : null;
+        return mesh.Vertices.Count > 0 && mesh.Faces.Count > 0 ? mesh : null;
     }
 }

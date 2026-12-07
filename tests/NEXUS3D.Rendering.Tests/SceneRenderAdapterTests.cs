@@ -103,4 +103,182 @@ public sealed class SceneRenderAdapterTests
         Assert.Single(renderScene.Skeletons[0].Children);
         Assert.Equal("head", renderScene.Skeletons[0].Children[0].Name);
     }
+
+    [Fact]
+    public void Adapt_NodeWithTranslationAndRotation_TransposesToRowVectorNumericsMatrix()
+    {
+        var scene = new Scene3D { Name = "TransposedNode" };
+        var node = new SceneNode("RotatedMoved")
+        {
+            LocalTransform = new Transform3D(
+                new Vector3D(10, 20, 30),
+                QuaternionD.FromAxisAngle(Vector3D.UnitZ, Math.PI / 2.0),
+                Vector3D.One)
+        };
+        var mesh = new MeshData
+        {
+            Name = "Tri",
+            Vertices =
+            [
+                new Vertex(new Vector3D(0, 0, 0)),
+                new Vertex(new Vector3D(1, 0, 0)),
+                new Vertex(new Vector3D(0, 1, 0))
+            ],
+            Faces = [new Face([0, 1, 2])]
+        };
+        var obj = new SceneObject("Obj");
+        obj.Meshes.Add(mesh);
+        node.Object = obj;
+        scene.Graph.Root.AddChild(node);
+
+        var renderScene = _adapter.Adapt(scene, RenderSettings.Default);
+        var rNode = Assert.Single(renderScene.RootNodes);
+
+        Assert.Equal(new Vector3(10, 20, 30), rNode.WorldTransform.Translation);
+        Assert.Equal(0f, rNode.WorldTransform.M14, 4);
+        Assert.Equal(0f, rNode.WorldTransform.M24, 4);
+        Assert.Equal(0f, rNode.WorldTransform.M34, 4);
+
+        var transformed = Vector3.Transform(new Vector3(1, 0, 0), rNode.WorldTransform);
+        Assert.Equal(10f, transformed.X, 4);
+        Assert.Equal(21f, transformed.Y, 4);
+        Assert.Equal(30f, transformed.Z, 4);
+
+        Assert.Equal(9f, rNode.BoundsMin.X, 4);
+        Assert.Equal(20f, rNode.BoundsMin.Y, 4);
+        Assert.Equal(30f, rNode.BoundsMin.Z, 4);
+        Assert.Equal(10f, rNode.BoundsMax.X, 4);
+        Assert.Equal(21f, rNode.BoundsMax.Y, 4);
+        Assert.Equal(30f, rNode.BoundsMax.Z, 4);
+    }
+
+    [Fact]
+    public void Adapt_ParentChildHierarchyWithRotationAndTranslation_ComposesRowVectorCorrectly()
+    {
+        var scene = new Scene3D { Name = "Hierarchy" };
+        var parent = new SceneNode("Parent")
+        {
+            LocalTransform = new Transform3D(
+                new Vector3D(10, 0, 0),
+                QuaternionD.FromAxisAngle(Vector3D.UnitZ, Math.PI / 2.0),
+                Vector3D.One)
+        };
+        var child = new SceneNode("Child")
+        {
+            LocalTransform = new Transform3D(
+                new Vector3D(0, 5, 0),
+                QuaternionD.Identity,
+                Vector3D.One)
+        };
+        parent.AddChild(child);
+        scene.Graph.Root.AddChild(parent);
+
+        var renderScene = _adapter.Adapt(scene, RenderSettings.Default);
+        var rChild = Assert.Single(Assert.Single(renderScene.RootNodes).Children);
+
+        var expected = child.GetWorldMatrix().TransformPoint(Vector3D.Zero);
+        Assert.Equal((float)expected.X, rChild.WorldTransform.Translation.X, 4);
+        Assert.Equal((float)expected.Y, rChild.WorldTransform.Translation.Y, 4);
+        Assert.Equal((float)expected.Z, rChild.WorldTransform.Translation.Z, 4);
+        Assert.Equal(5f, rChild.WorldTransform.Translation.X, 4);
+        Assert.Equal(0f, rChild.WorldTransform.Translation.Y, 4);
+    }
+
+    [Fact]
+    public void Adapt_RootNodeWithNonIdentityLocalTransform_PropagatesToRootChildren()
+    {
+        var scene = new Scene3D { Name = "RootMoved" };
+        scene.Graph.Root.LocalTransform.Position = new Vector3D(-3, 7, 11);
+
+        var node = new SceneNode("Child");
+        var mesh = new MeshData
+        {
+            Name = "Unit",
+            Vertices = [new Vertex(new Vector3D(0, 0, 0)), new Vertex(new Vector3D(1, 0, 0)), new Vertex(new Vector3D(0, 1, 0))],
+            Faces = [new Face([0, 1, 2])]
+        };
+        var obj = new SceneObject("Obj");
+        obj.Meshes.Add(mesh);
+        node.Object = obj;
+        scene.Graph.Root.AddChild(node);
+
+        var renderScene = _adapter.Adapt(scene, RenderSettings.Default);
+        var rNode = Assert.Single(renderScene.RootNodes);
+
+        Assert.Equal(new Vector3(-3, 7, 11), rNode.WorldTransform.Translation);
+        Assert.Equal(new Vector3(-3, 7, 11), renderScene.BoundsMin);
+        Assert.Equal(new Vector3(-2, 8, 11), renderScene.BoundsMax);
+    }
+
+    [Fact]
+    public void Adapt_VoxelGridWithNonZeroOrigin_SetsOffsetSceneBounds()
+    {
+        var scene = new Scene3D { Name = "OffsetVoxelScene" };
+        var node = new SceneNode("VoxelNode");
+        var grid = new VoxelGrid("OffsetGrid")
+        {
+            Origin = new VoxelPosition(-12, 70, 5)
+        };
+        grid.SetVoxel(new Voxel(new VoxelPosition(0, 0, 0), 1, new BlockState("minecraft", "stone")));
+        var sceneObj = new SceneObject("VoxelObj");
+        sceneObj.VoxelGrids.Add(grid);
+        node.Object = sceneObj;
+        scene.Graph.Root.AddChild(node);
+
+        var renderScene = _adapter.Adapt(scene, RenderSettings.Default);
+
+        Assert.Equal(new Vector3(-12, 70, 5), renderScene.BoundsMin);
+        Assert.Equal(new Vector3(-11, 71, 6), renderScene.BoundsMax);
+    }
+
+
+    [Fact]
+    public void Adapt_HiddenParentNodeWithVisibleChild_ExcludesParentFromTotalsAndBounds_WhileKeepingChild()
+    {
+        var scene = new Scene3D { Name = "NeverRenderTest" };
+        var hiddenParent = new SceneNode("HiddenParent") { IsVisible = false };
+        var hiddenMesh = new MeshData
+        {
+            Name = "HiddenBox",
+            Vertices =
+            [
+                new Vertex(new Vector3D(99, 99, 99)),
+                new Vertex(new Vector3D(100, 99, 99)),
+                new Vertex(new Vector3D(99, 100, 99))
+            ],
+            Faces = [new Face([0, 1, 2])]
+        };
+        hiddenParent.Object = new SceneObject("HiddenObj") { Meshes = { hiddenMesh } };
+
+        var visibleChild = new SceneNode("VisibleChild") { IsVisible = true };
+        var visibleMesh = new MeshData
+        {
+            Name = "VisibleTri",
+            Vertices =
+            [
+                new Vertex(new Vector3D(0, 0, 0)),
+                new Vertex(new Vector3D(1, 0, 0)),
+                new Vertex(new Vector3D(0, 1, 0))
+            ],
+            Faces = [new Face([0, 1, 2])]
+        };
+        visibleChild.Object = new SceneObject("VisibleObj") { Meshes = { visibleMesh } };
+        hiddenParent.AddChild(visibleChild);
+        scene.Graph.Root.AddChild(hiddenParent);
+
+        var renderScene = _adapter.Adapt(scene, RenderSettings.Default);
+
+        var rParent = Assert.Single(renderScene.RootNodes);
+        Assert.False(rParent.IsVisible);
+        Assert.Empty(rParent.Meshes);
+
+        var rChild = Assert.Single(rParent.Children);
+        Assert.True(rChild.IsVisible);
+        Assert.Single(rChild.Meshes);
+
+        Assert.Equal(1, renderScene.TotalTriangles);
+        Assert.Equal(3, renderScene.TotalVertices);
+        Assert.Equal(new Vector3(0, 0, 0), renderScene.BoundsMin);
+        Assert.Equal(new Vector3(1, 1, 0), renderScene.BoundsMax);
+    }
 }

@@ -34,6 +34,12 @@ public static class BedrockCoordinateConverter
     }
 
     /// <summary>
+    /// Converts a Bedrock direction vector <c>(X, Y, Z)</c> to USM space by flipping X.
+    /// </summary>
+    public static Vector3D BedrockDirectionToUsm(Vector3D bedrockDir) =>
+        new(-bedrockDir.X, bedrockDir.Y, bedrockDir.Z);
+
+    /// <summary>
     /// Converts Bedrock Euler rotation degrees <c>(pitchX, yawY, rollZ)</c> to USM Euler degrees.
     /// </summary>
     public static Vector3D BedrockRotationToUsmEuler(Vector3D bedrockDegrees) =>
@@ -52,10 +58,22 @@ public static class BedrockCoordinateConverter
             usmDegrees.Z);
     }
 
+    /// <summary>
+    /// Composes Euler angles in intrinsic Z-Y-X / extrinsic X-then-Y-then-Z order:
+    /// <c>Normalize(qz * qy * qx)</c>, matching Minecraft Bedrock / Blockbench bone and cube rotation order.
+    /// </summary>
+    public static QuaternionD FromEulerZyxDegrees(double rxDeg, double ryDeg, double rzDeg)
+    {
+        var qx = QuaternionD.FromAxisAngle(Vector3D.UnitX, MathUtilities.DegreesToRadians(rxDeg));
+        var qy = QuaternionD.FromAxisAngle(Vector3D.UnitY, MathUtilities.DegreesToRadians(ryDeg));
+        var qz = QuaternionD.FromAxisAngle(Vector3D.UnitZ, MathUtilities.DegreesToRadians(rzDeg));
+        return (qz * qy * qx).Normalize();
+    }
+
     public static QuaternionD BedrockRotationToUsmQuaternion(Vector3D bedrockDegrees)
     {
         Vector3D usmEuler = BedrockRotationToUsmEuler(bedrockDegrees);
-        return QuaternionD.FromEulerAnglesDegrees(usmEuler.X, usmEuler.Y, usmEuler.Z);
+        return FromEulerZyxDegrees(usmEuler.X, usmEuler.Y, usmEuler.Z);
     }
 
     /// <summary>

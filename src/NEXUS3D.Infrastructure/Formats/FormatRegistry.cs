@@ -1,7 +1,6 @@
 using NEXUS3D.Domain.Enums;
 using NEXUS3D.Formats.Abstractions;
 using NEXUS3D.Formats.BedrockGeometry;
-using NEXUS3D.Formats.Obj;
 using NEXUS3D.Formats.Schematic;
 using NEXUS3D.Formats.VoxelJson;
 
@@ -27,7 +26,6 @@ public sealed class FormatRegistry : IFormatRegistry
             _descriptors =
             [
                 new SchematicFormatDescriptor(),
-                new ObjFormatDescriptor(),
                 new VoxelJsonFormatDescriptor(),
                 new BedrockGeometryFormatDescriptor()
             ];
@@ -39,9 +37,16 @@ public sealed class FormatRegistry : IFormatRegistry
         ArgumentNullException.ThrowIfNull(descriptor);
         lock (_syncRoot)
         {
-            // Avoid duplicate shortcodes or extensions
-            if (!_descriptors.Any(d => string.Equals(d.ShortCode, descriptor.ShortCode, StringComparison.OrdinalIgnoreCase) ||
-                                      string.Equals(d.PrimaryExtension, descriptor.PrimaryExtension, StringComparison.OrdinalIgnoreCase)))
+            // Built-in formats deduplicate on ShortCode or PrimaryExtension;
+            // Custom/Unknown plugin formats deduplicate on PrimaryExtension so plugins sharing a ShortCode (e.g. "OBJ" + ".pobj") can coexist.
+            bool isCustomOrUnknown = descriptor.FormatType is ModelFormatType.Custom or ModelFormatType.Unknown;
+            bool exists = _descriptors.Any(d =>
+                string.Equals(d.PrimaryExtension, descriptor.PrimaryExtension, StringComparison.OrdinalIgnoreCase) ||
+                (!isCustomOrUnknown &&
+                 d.FormatType is not (ModelFormatType.Custom or ModelFormatType.Unknown) &&
+                 string.Equals(d.ShortCode, descriptor.ShortCode, StringComparison.OrdinalIgnoreCase)));
+
+            if (!exists)
             {
                 _descriptors.Add(descriptor);
             }
@@ -54,17 +59,16 @@ public sealed class FormatRegistry : IFormatRegistry
 
         lock (_syncRoot)
         {
-            var match = _descriptors.FirstOrDefault(d =>
-                string.Equals(d.ShortCode, shortCodeOrExtension, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(d.PrimaryExtension, shortCodeOrExtension, StringComparison.OrdinalIgnoreCase) ||
-                d.SupportedExtensions.Any(ext => string.Equals(ext, shortCodeOrExtension, StringComparison.OrdinalIgnoreCase)));
+            var match =
+                _descriptors.FirstOrDefault(d =>
+                    string.Equals(d.PrimaryExtension, shortCodeOrExtension, StringComparison.OrdinalIgnoreCase) ||
+                    d.SupportedExtensions.Any(ext => string.Equals(ext, shortCodeOrExtension, StringComparison.OrdinalIgnoreCase)))
+                ?? _descriptors
+                    .Where(d => string.Equals(d.ShortCode, shortCodeOrExtension, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(d => d.FormatType is ModelFormatType.Custom or ModelFormatType.Unknown)
+                    .FirstOrDefault();
 
-            if (match is not null)
-            {
-                return _descriptors.Remove(match);
-            }
-
-            return false;
+            return match is not null && _descriptors.Remove(match);
         }
     }
 

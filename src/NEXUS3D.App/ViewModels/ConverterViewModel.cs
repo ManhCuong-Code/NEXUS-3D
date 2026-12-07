@@ -68,7 +68,7 @@ public sealed partial class ConverterViewModel : BaseViewModel
     private ModelFormatType _selectedSourceFormat = ModelFormatType.Schematic;
 
     [ObservableProperty]
-    private ModelFormatType _selectedTargetFormat = ModelFormatType.Obj;
+    private ModelFormatType _selectedTargetFormat = ModelFormatType.Schematic;
 
     [ObservableProperty]
     private ConversionProfile? _selectedProfile;
@@ -199,7 +199,6 @@ public sealed partial class ConverterViewModel : BaseViewModel
     public ObservableCollection<ModelFormatType> AvailableFormats { get; } =
     [
         ModelFormatType.Schematic,
-        ModelFormatType.Obj,
         ModelFormatType.VoxelJson,
         ModelFormatType.BedrockGeometry
     ];
@@ -346,7 +345,8 @@ public sealed partial class ConverterViewModel : BaseViewModel
         }
 
         ClearError();
-        var detected = ConversionDomainRules.DetectFormatFromPath(SourceFilePath);
+        var detected = _modelLoadingService.DetectFormat(SourceFilePath)?.FormatType
+            ?? ConversionDomainRules.DetectFormatFromPath(SourceFilePath);
         if (detected != ModelFormatType.Unknown)
         {
             SelectedSourceFormat = detected;
@@ -440,11 +440,10 @@ public sealed partial class ConverterViewModel : BaseViewModel
 
             string targetExt = SelectedTargetFormat switch
             {
-                ModelFormatType.Obj => ".obj",
                 ModelFormatType.Schematic => ".schem",
                 ModelFormatType.VoxelJson => ".voxel.json",
                 ModelFormatType.BedrockGeometry => ".geo.json",
-                _ => ".obj"
+                _ => ".schem"
             };
 
             string outDir = string.IsNullOrWhiteSpace(OutputDirectory)
@@ -620,7 +619,7 @@ public sealed partial class ConverterViewModel : BaseViewModel
         var dialog = new OpenFileDialog
         {
             Title = "Select 3D Models for Batch Conversion",
-            Filter = "All 3D Models|*.schem;*.schematic;*.obj;*.json;*.geo.json;*.voxel.json|OBJ Models (*.obj)|*.obj|Minecraft Schematic (*.schem;*.schematic)|*.schem;*.schematic|Voxel JSON (*.voxel.json;*.json)|*.voxel.json;*.json|Bedrock Geometry (*.geo.json)|*.geo.json|All Files (*.*)|*.*",
+            Filter = _formatRegistry.BuildFileDialogFilter(includeAllSupported: true),
             Multiselect = true
         };
 
@@ -640,11 +639,15 @@ public sealed partial class ConverterViewModel : BaseViewModel
 
         if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.FolderName) && Directory.Exists(dialog.FolderName))
         {
+            var supportedExtensions = _formatRegistry.GetImportableFormats()
+                .SelectMany(f => f.SupportedExtensions)
+                .Where(ext => !string.Equals(ext, ".litematic", StringComparison.OrdinalIgnoreCase) &&
+                              !string.Equals(ext, ".mcpack", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
             var files = Directory.EnumerateFiles(dialog.FolderName, "*.*", SearchOption.AllDirectories)
-                .Where(f => f.EndsWith(".obj", StringComparison.OrdinalIgnoreCase) ||
-                            f.EndsWith(".schem", StringComparison.OrdinalIgnoreCase) ||
-                            f.EndsWith(".schematic", StringComparison.OrdinalIgnoreCase) ||
-                            f.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+                .Where(f => supportedExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
             AddBatchFilesFromPaths(files);
         }
     }

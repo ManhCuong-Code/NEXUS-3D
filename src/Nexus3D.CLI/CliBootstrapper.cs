@@ -6,7 +6,6 @@ using NEXUS3D.Conversion.Engine.DependencyInjection;
 using NEXUS3D.Domain.Repositories;
 using NEXUS3D.Formats.Abstractions;
 using NEXUS3D.Formats.BedrockGeometry.Services;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Formats.Schematic.Services;
 using NEXUS3D.Formats.VoxelJson.Services;
 using NEXUS3D.Infrastructure.FileSystem;
@@ -49,7 +48,6 @@ public static class CliBootstrapper
 
         // Format Parsers & Exporters
         services.AddSchematicFormatServices();
-        services.AddObjFormatServices();
         services.AddVoxelJsonFormatServices();
         services.AddBedrockGeometryFormatServices();
         services.AddSingleton<IFormatRegistry, FormatRegistry>();

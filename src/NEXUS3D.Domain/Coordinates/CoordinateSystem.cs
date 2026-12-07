@@ -46,7 +46,7 @@ public sealed class CoordinateSystem
         Unit = MeasurementUnit.Block
     };
 
-    public static CoordinateSystem WavefrontObjDefault => new()
+    public static CoordinateSystem RightHandedYUp => new()
     {
         Handedness = CoordinateHandedness.RightHanded,
         UpAxis = AxisDirection.PositiveY,

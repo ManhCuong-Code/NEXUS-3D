@@ -48,9 +48,26 @@ public sealed class BoundingBoxCalculator : IBoundingBoxCalculator
 
         foreach (var chunk in node.VoxelChunks)
         {
-            if (chunk.Mesh is not null && chunk.Mesh.Positions.Length > 0)
+            var chunkTransform = chunk.Position == Vector3.Zero
+                ? node.WorldTransform
+                : Matrix4x4.CreateTranslation(chunk.Position) * node.WorldTransform;
+
+            bool usedSubMeshes = false;
+            foreach (var subMesh in chunk.SubMeshes)
             {
-                var (cMin, cMax) = CalculateMeshBounds(chunk.Mesh.Positions, node.WorldTransform);
+                if (subMesh.Positions.Length > 0)
+                {
+                    var (sMin, sMax) = CalculateMeshBounds(subMesh.Positions, chunkTransform);
+                    min = Vector3.Min(min, sMin);
+                    max = Vector3.Max(max, sMax);
+                    hasData = true;
+                    usedSubMeshes = true;
+                }
+            }
+
+            if (!usedSubMeshes && chunk.Mesh is not null && chunk.Mesh.Positions.Length > 0)
+            {
+                var (cMin, cMax) = CalculateMeshBounds(chunk.Mesh.Positions, chunkTransform);
                 min = Vector3.Min(min, cMin);
                 max = Vector3.Max(max, cMax);
                 hasData = true;
@@ -70,6 +87,8 @@ public sealed class BoundingBoxCalculator : IBoundingBoxCalculator
 
         if (!hasData)
         {
+            node.BoundsMin = Vector3.Zero;
+            node.BoundsMax = Vector3.Zero;
             return (Vector3.Zero, Vector3.Zero);
         }
 

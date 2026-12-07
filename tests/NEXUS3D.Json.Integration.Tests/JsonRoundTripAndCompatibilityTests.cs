@@ -10,7 +10,6 @@ using NEXUS3D.Formats.BedrockGeometry.Exporting;
 using NEXUS3D.Formats.BedrockGeometry.Models;
 using NEXUS3D.Formats.BedrockGeometry.Parsing;
 using NEXUS3D.Formats.BedrockGeometry.Services;
-using NEXUS3D.Formats.Obj.Services;
 using NEXUS3D.Formats.VoxelJson.Exporting;
 using NEXUS3D.Formats.VoxelJson.Models;
 using NEXUS3D.Formats.VoxelJson.Parsing;
@@ -149,21 +148,6 @@ public sealed class JsonRoundTripAndCompatibilityTests
         }
     }
 
-    [Fact]
-    public async Task CrossFormat_BedrockGeometryToUsmToWavefrontObj_ExportsValidObjMeshes()
-    {
-        var bedrockReader = new BedrockGeometryFormatParser();
-        var objWriter = new ObjFormatExporter();
-
-        BedrockGeometryReadResult readResult = await bedrockReader.ReadFileAsync(GetFixturePath("bedrock_1_16_0_guardian.geo.json"));
-        Assert.True(readResult.IsSuccess);
-        Assert.NotNull(readResult.Scene);
-
-        using var objStream = new MemoryStream();
-        FormatExportReport objReport = await objWriter.ExportSceneAsync(readResult.Scene!, objStream);
-        Assert.True(objReport.IsSuccess);
-        Assert.True(objReport.BytesWritten > 0);
-    }
 
     [Fact]
     public async Task CrossFormat_UsmVoxelGridToVoxelJsonAndBedrockGeometry_Succeeds()
@@ -210,7 +194,7 @@ public sealed class JsonRoundTripAndCompatibilityTests
             Assert.NotNull(provider.GetService<IBedrockGeometryFormatDetector>());
 
             IFormatDetector[] detectors = provider.GetServices<IFormatDetector>().ToArray();
-            Assert.True(detectors.Length >= 4); // Schematic, OBJ, VoxelJson, BedrockGeometry
+            Assert.True(detectors.Length >= 3); // Schematic, VoxelJson, BedrockGeometry
         }
         finally
         {

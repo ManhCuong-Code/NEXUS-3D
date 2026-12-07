@@ -16,7 +16,6 @@ public sealed class FoundationConversionPipeline : IConversionPipeline
     private static readonly IReadOnlyList<ModelFormatType> SupportedFormats =
     [
         ModelFormatType.Schematic,
-        ModelFormatType.Obj,
         ModelFormatType.VoxelJson,
         ModelFormatType.BedrockGeometry
     ];

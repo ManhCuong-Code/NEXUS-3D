@@ -12,6 +12,7 @@ public record ParseOptions
     public long MaxInputBytes { get; init; } = 256L * 1024L * 1024L;
     public int MaxNestingDepth { get; init; } = 128;
     public string? SourceFileName { get; init; }
+    public string? BaseDirectory { get; init; }
 }
 
 /// <summary>

@@ -116,6 +116,9 @@ public sealed class VoxelJsonFormatParser : IVoxelJsonReader
             VoxelJsonParseResult parseResult = _parser.Parse(source, readOptions, effectiveOptions.SourceFileName);
             var (scene, report) = _converter.Convert(parseResult.Document, effectiveOptions, parseResult.Diagnostics);
 
+            scene.Metadata.Source.ImportOptions["declaredElementCount"] =
+                parseResult.RawVoxelCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
             if (effectiveOptions.StrictMode)
             {
                 ValidationResult sceneValidation = scene.Validate();

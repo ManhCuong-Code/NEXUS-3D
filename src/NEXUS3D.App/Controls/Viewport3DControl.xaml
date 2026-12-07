@@ -24,10 +24,15 @@
                                RotateAroundMouseDownPoint="True"
                                ZoomAroundMouseDownPoint="True"
                                ClipToBounds="True"
-                               RotateGesture="RightClick"
+                               RotateGesture="Alt+LeftClick"
                                RotateGesture2="MiddleClick"
-                               PanGesture="Shift+MiddleClick"
+                               PanGesture="RightClick"
                                PanGesture2="Shift+RightClick">
+            <helix:HelixViewport3D.InputBindings>
+                <MouseBinding Gesture="Shift+MiddleClick"
+                              Command="{x:Static helix:CameraController.PanCommand}"
+                              CommandTarget="{Binding CameraController, ElementName=HelixViewport}" />
+            </helix:HelixViewport3D.InputBindings>
             <helix:HelixViewport3D.DefaultCamera>
                 <PerspectiveCamera Position="16,16,24" LookDirection="-16,-16,-24" UpDirection="0,1,0" FieldOfView="45"/>
             </helix:HelixViewport3D.DefaultCamera>

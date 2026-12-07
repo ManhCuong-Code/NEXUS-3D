@@ -279,23 +279,52 @@ public sealed partial class MainWindowViewModel : BaseViewModel
 
     public async Task LoadModelFileAsync(string filePath)
     {
-        if (!File.Exists(filePath)) return;
+        var viewportVm = _serviceProvider.GetRequiredService<ViewportViewModel>();
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            string missingMsg = string.IsNullOrWhiteSpace(filePath)
+                ? "No model file path was provided."
+                : $"The specified 3D model file does not exist: '{filePath}'.";
+            _notificationService.Publish("File Not Found", missingMsg, NotificationSeverity.Error, "IO");
+            viewportVm.ErrorMessage = missingMsg;
+            return;
+        }
 
         await _navigationService.NavigateToAsync(NavigationModule.Viewport);
+        viewportVm.DismissErrorCommand.Execute(null);
 
         var result = await _workspaceSession.LoadFileIntoSessionAsync(filePath);
         if (result.IsFailure)
         {
-            _notificationService.Publish("Load Error", result.ErrorMessage ?? "Failed to open model.", NotificationSeverity.Error, "IO");
+            string errMsg = result.ErrorMessage ?? "Failed to open model.";
+            _notificationService.Publish("Load Error", errMsg, NotificationSeverity.Error, "IO");
+            viewportVm.ErrorMessage = errMsg;
+            return;
+        }
+
+        await viewportVm.WaitForPendingSceneLoadAsync();
+
+        if (viewportVm.HasError)
+        {
+            ModelDimensions = "0 × 0 × 0";
+            return;
+        }
+
+        if (viewportVm.IsLastSceneLoadCancelled || !ReferenceEquals(viewportVm.RawUsmScene, result.Value))
+        {
             return;
         }
 
         // Update live dimensions from viewport scene
-        var viewportVm = _serviceProvider.GetRequiredService<ViewportViewModel>();
         if (viewportVm.Scene is not null)
         {
             var s = viewportVm.Scene.BoundsSize;
             ModelDimensions = $"{s.X:F1} × {s.Y:F1} × {s.Z:F1}";
+        }
+        else
+        {
+            ModelDimensions = "0 × 0 × 0";
         }
 
         // Register in recent files
@@ -304,7 +333,15 @@ public sealed partial class MainWindowViewModel : BaseViewModel
             var fileManager = _serviceProvider.GetRequiredService<IFileManagerService>();
             await fileManager.RegisterFileAccessAsync(filePath);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to register recent file '{filePath}': {ex.Message}");
+            _notificationService.Publish(
+                "Recent Files Warning",
+                $"Model opened, but recent files history could not be updated: {ex.Message}",
+                NotificationSeverity.Warning,
+                "IO");
+        }
 
         _notificationService.Publish("Model Loaded", $"Opened {Path.GetFileName(filePath)}", NotificationSeverity.Info, "IO");
     }
@@ -323,7 +360,7 @@ public sealed partial class MainWindowViewModel : BaseViewModel
         var dlg = new SaveFileDialog
         {
             Title = "Save 3D Project As",
-            Filter = "Wavefront OBJ (*.obj)|*.obj|Minecraft Sponge Schematic (*.schem)|*.schem|Bedrock Geometry (*.geo.json)|*.geo.json|Voxel JSON (*.voxel.json)|*.voxel.json",
+            Filter = "Minecraft Sponge Schematic (*.schem)|*.schem|Bedrock Geometry (*.geo.json)|*.geo.json|Voxel JSON (*.voxel.json)|*.voxel.json",
             FileName = Path.GetFileNameWithoutExtension(ActiveDocumentTitle)
         };
 
@@ -516,9 +553,13 @@ public sealed partial class MainWindowViewModel : BaseViewModel
 
     private void OnNotificationPublished(object? sender, NotificationMessage e)
     {
-        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher &&
+            !dispatcher.CheckAccess() &&
+            dispatcher.Thread.IsAlive &&
+            !dispatcher.HasShutdownStarted &&
+            !dispatcher.HasShutdownFinished)
         {
-            dispatcher.Invoke(() => HandleNewNotification(e));
+            dispatcher.BeginInvoke(() => HandleNewNotification(e));
         }
         else
         {
