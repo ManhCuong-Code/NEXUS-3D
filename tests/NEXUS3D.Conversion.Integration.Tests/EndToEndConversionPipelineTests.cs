@@ -138,6 +138,8 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
             """);
         var names = await ReadConvertedBlocks(input, ModelFormatType.VoxelJson);
         Assert.Equal(new[] { "red_concrete", "blue_concrete", "air", "gold_block" }, names);
+        var resized = await ReadConvertedBlocks(input, ModelFormatType.VoxelJson, 2);
+        Assert.Equal(new[] { "red_concrete", "gold_block" }, resized);
     }
 
     [Fact]
@@ -151,10 +153,10 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
         Assert.Equal(new[] { "red_concrete" }, await ReadConvertedBlocks(input, ModelFormatType.BedrockGeometry));
     }
 
-    private async Task<string[]> ReadConvertedBlocks(string input, ModelFormatType type)
+    private async Task<string[]> ReadConvertedBlocks(string input, ModelFormatType type, int edge = 0)
     {
         string output = Path.Combine(_tempDirectory, "colors.schem");
-        var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, output, type, ModelFormatType.Schematic));
+        var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, output, type, ModelFormatType.Schematic, Options: new ConversionOptions { SchematicLongestEdge = edge }));
         Assert.True(result.IsSuccess, result.ErrorMessage);
         using var stream = File.OpenRead(output);
         var doc = await new NEXUS3D.Formats.Schematic.Sponge.SpongeSchematicReader().ReadAsync(stream);

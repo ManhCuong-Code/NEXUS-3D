@@ -158,6 +158,16 @@ public sealed class LegacyBlockIdMapping : ILegacyBlockIdMapping
         }
     }
 
+    private void RegisterSlabs(int doubleId, int singleId, string[] materials)
+    {
+        for (byte meta = 0; meta < materials.Length; meta++)
+        {
+            string name = $"minecraft:{materials[meta]}_slab";
+            Register(singleId, meta, $"{name}[type=bottom,waterlogged=false]", true);
+            Register(singleId, (byte)(meta + 8), $"{name}[type=top,waterlogged=false]");
+            Register(doubleId, meta, $"{name}[type=double,waterlogged=false]");
+        }
+    }
     private void RegisterDefaults()
     {
         Register(0, 0, "minecraft:air", true);
@@ -349,6 +359,23 @@ public sealed class LegacyBlockIdMapping : ILegacyBlockIdMapping
         Register(213, 0, "minecraft:magma_block", true);
         Register(214, 0, "minecraft:nether_wart_block", true);
         Register(215, 0, "minecraft:red_nether_bricks", true);
+        RegisterSlabs(43, 44, ["smooth_stone", "sandstone", "petrified_oak", "cobblestone", "brick", "stone_brick", "nether_brick", "quartz"]);
+        RegisterSlabs(125, 126, ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak"]);
+        string[] stairDirections = ["east", "west", "south", "north"];
+        foreach (var (id, name) in new (int, string)[] { (53,"oak"), (67,"cobblestone"), (108,"brick"), (109,"stone_brick"), (114,"nether_brick"), (128,"sandstone"), (134,"spruce"), (135,"birch"), (136,"jungle"), (156,"quartz") })
+        {
+            for (byte meta = 0; meta < 8; meta++)
+                Register(id, meta, $"minecraft:{name}_stairs[facing={stairDirections[meta & 3]},half={(meta < 4 ? "bottom" : "top")},shape=straight,waterlogged=false]");
+        }
+        for (byte meta = 0; meta < 16; meta++)
+        {
+            string Side(int bit) => (meta & bit) != 0 ? "true" : "false";
+            Register(106, meta, $"minecraft:vine[south={Side(1)},west={Side(2)},north={Side(4)},east={Side(8)},up={(meta == 0 ? "true" : "false")}]");
+        }
+        Register(113, 0, "minecraft:nether_brick_fence");
+        string[] horizontal = ["south", "west", "north", "east"];
+        for (byte meta = 0; meta < 16; meta++)
+            Register(131, meta, $"minecraft:tripwire_hook[facing={horizontal[meta & 3]},attached={((meta & 4) != 0 ? "true" : "false")},powered={((meta & 8) != 0 ? "true" : "false")}]");
         Register(216, 0, "minecraft:bone_block[axis=y]", true);
     }
 }

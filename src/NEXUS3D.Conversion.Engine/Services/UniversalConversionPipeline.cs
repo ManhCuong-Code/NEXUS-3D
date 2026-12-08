@@ -370,7 +370,7 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
             VoxelJsonBlockColors.Apply(scene, cancellationToken);
         int edge = context.Options.SchematicLongestEdge;
         if (edge is < 0 or > 512) throw new ArgumentOutOfRangeException(nameof(context.Options.SchematicLongestEdge));
-        if (edge > 0 && request.SourceFormat == ModelFormatType.Schematic && request.TargetFormat == ModelFormatType.Schematic)
+        if (edge > 0 && request.SourceFormat is (ModelFormatType.Schematic or ModelFormatType.VoxelJson) && request.TargetFormat == ModelFormatType.Schematic)
             SchematicResizer.Resize(scene, edge, cancellationToken);
         if (request.SourceFormat == ModelFormatType.BedrockGeometry && request.TargetFormat == ModelFormatType.Schematic)
             BedrockBlockRasterizer.Fill(scene, request.SourceFilePath, context.Options.TargetVoxelSize / context.Options.ScaleFactor, edge, cancellationToken);

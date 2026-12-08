@@ -19,7 +19,7 @@
                         <TextBlock Text="Welcome to NEXUS" Style="{StaticResource Text.PageTitle}" FontSize="22" />
                         <TextBlock Text="-3D" Style="{StaticResource Text.PageTitle}" FontSize="22" Foreground="{StaticResource Brush.SecondaryHover}" />
                         <Border Style="{StaticResource Style.StatusBadge}" Margin="12,0,0,0">
-                            <TextBlock Text="v1.2.1 Ready"
+                            <TextBlock Text="v1.2.2 Ready"
                                        FontSize="11"
                                        FontWeight="Bold"
                                        Foreground="{StaticResource Brush.AccentHover}" />

@@ -1,3 +1,8 @@
+# NEXUS-3D 1.2.2
+
+- Apply the target schematic size after resolving voxel JSON colors. Preserve occupied volume across mixed colors when shrinking and keep the source offset.
+- Decode legacy slab materials, stair orientations, vines, nether brick fences and tripwire hooks.
+
 # NEXUS-3D 1.2.1
 
 - Fix RGBA channel decoding for Bedrock cubes and map voxel or material colors to valid schematic palette entries.

@@ -8,6 +8,22 @@ namespace NEXUS3D.Schematic.Tests;
 
 public sealed class LegacySchematicTests
 {
+    [Theory]
+    [InlineData(44, 3, "cobblestone_slab", "type", "bottom")]
+    [InlineData(43, 3, "cobblestone_slab", "type", "double")]
+    [InlineData(44, 11, "cobblestone_slab", "type", "top")]
+    [InlineData(134, 7, "spruce_stairs", "half", "top")]
+    [InlineData(106, 7, "vine", "north", "true")]
+    public void MansionBlocksRetainLegacyMetadata(int id, byte meta, string name, string property, string value)
+    {
+        var mapping = new LegacyBlockIdMapping();
+        Assert.True(mapping.TryMapToBlockState(id, meta, out var state, out var fallback));
+        Assert.False(fallback);
+        Assert.Equal(name, state.Name);
+        Assert.Equal(value, state.Properties[property]);
+        Assert.True(mapping.TryMapToLegacy(state, out var restoredId, out var restoredMetadata));
+        Assert.Equal((id, meta), (restoredId, restoredMetadata));
+    }
     [Fact]
     public void LegacyBlockEncoderAndDecoder_WithAddBlocks_HighBitNibbles_EvenAndOddIndices_RoundTripsExact12BitIds()
     {

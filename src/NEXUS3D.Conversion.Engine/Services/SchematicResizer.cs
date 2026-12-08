@@ -51,13 +51,14 @@ internal static class SchematicResizer
             for (int i = 0; i < obj.VoxelGrids.Count; i++)
             {
                 var source = obj.VoxelGrids[i];
+                if (!source.Bounds.IsValid) continue;
                 var size = source.Bounds.Max - source.Bounds.Min + new VoxelPosition(1, 1, 1);
                 int longest = Math.Max(size.X, Math.Max(size.Y, size.Z));
                 if (longest == edge) continue;
                 int Dimension(int n) => Math.Max(1, (int)Math.Round(n * (double)edge / longest, MidpointRounding.AwayFromZero));
                 int w = Dimension(size.X), h = Dimension(size.Y), d = Dimension(size.Z);
                 if ((long)w * h * d > 16_777_216) throw new InvalidDataException("Choose a smaller schematic size (maximum 16,777,216 cells).");
-                var target = new VoxelGrid(source.Name) { Origin = source.Origin, Palette = source.Palette };
+                var target = new VoxelGrid(source.Name) { Origin = source.Origin + source.Bounds.Min, Palette = source.Palette };
                 var votes = new Dictionary<int, double>();
                 for (int y = 0; y < h; y++)
                 for (int z = 0; z < d; z++)
@@ -90,7 +91,7 @@ internal static class SchematicResizer
                             votes[v.PaletteIndex] = weight;
                             if (weight > best) { best = weight; winner = v; }
                         }
-                        if (winner is null || air > best) continue;
+                        if (winner is null || air > (x1-x0) * (y1-y0) * (z1-z0) * 0.5) continue;
                         var dest = new VoxelPosition(x,y,z);
                         var voxel = new Voxel(dest, winner.PaletteIndex, winner.State, winner.MaterialId);
                         var src = winner.Position - source.Bounds.Min;
