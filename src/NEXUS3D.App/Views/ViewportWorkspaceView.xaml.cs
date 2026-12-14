@@ -64,6 +64,16 @@ public partial class ViewportWorkspaceView : UserControl
 
     private void OnBedrockViewportRefresh()
     {
+        if (DataContext is ViewportViewModel { Scene: { } preview, RawUsmScene: { } source })
+        {
+            void Sync(RenderNode node)
+            {
+                if (Guid.TryParse(node.Id, out var id) && source.Graph.FindNode(id) is { } joint)
+                    node.WorldTransform = SceneRenderAdapter.ToNumericsMatrix(joint.GetWorldMatrix());
+                foreach (var child in node.Children) Sync(child);
+            }
+            foreach (var root in preview.RootNodes) Sync(root);
+        }
         Viewport3D.RebuildSceneVisuals();
     }
 

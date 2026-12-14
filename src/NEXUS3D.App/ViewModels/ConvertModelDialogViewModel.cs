@@ -153,7 +153,9 @@ public sealed partial class ConvertModelDialogViewModel : ObservableObject
 
         if (TargetOptions.Count > 0)
         {
-            SelectedTarget = TargetOptions[0];
+            SelectedTarget = SourceFormat == ModelFormatType.BedrockGeometry
+                ? TargetOptions.FirstOrDefault(t => t.FormatType == ModelFormatType.Schematic) ?? TargetOptions[0]
+                : TargetOptions[0];
             UpdateDefaultDestinationPath();
         }
     }
@@ -246,7 +248,10 @@ public sealed partial class ConvertModelDialogViewModel : ObservableObject
                 TargetFilePath: DestinationFilePath,
                 SourceFormat: SourceFormat,
                 TargetFormat: SelectedTarget.FormatType,
-                Options: new ConversionOptions { MinecraftJar = MinecraftJar, SchematicLongestEdge = SchematicLongestEdge });
+                Options: new ConversionOptions { MinecraftJar = MinecraftJar, SchematicLongestEdge = SchematicLongestEdge })
+            {
+                ViewportPose = IsJavaSchematicTarget && SourceFormat == ModelFormatType.BedrockGeometry ? _scene : null
+            };
 
             var progress = new Progress<double>(p =>
             {

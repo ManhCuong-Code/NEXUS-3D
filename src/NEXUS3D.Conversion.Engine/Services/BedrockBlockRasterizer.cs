@@ -127,7 +127,16 @@ internal static class BedrockBlockRasterizer
     internal static void Fill(Scene3D scene, string path, double step, int longestEdge, CancellationToken token, Action<string> warn, Func<int, int, int, int, BlockState> match)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(step);
-        string? skin = FindSkin(path);
+        static bool Visible(SceneNode node)
+        {
+            for (SceneNode? current = node; current != null; current = current.ParentNode)
+                if (!current.IsVisible) return false;
+            return true;
+        }
+        string? skin = scene.Materials.Materials
+            .Where(m => m.CustomProperties.ContainsKey("diffuseTexture"))
+            .Select(m => m.CustomProperties["diffuseTexture"].ToString())
+            .FirstOrDefault(p => Path.IsPathFullyQualified(p) && File.Exists(p)) ?? FindSkin(path);
         var bitmap = OperatingSystem.IsWindowsVersionAtLeast(6, 1) && skin != null ? Texture.Read(skin) : null;
         int missingColors = 0;
         var colorCache = new Dictionary<int, BlockState>();
@@ -139,7 +148,7 @@ internal static class BedrockBlockRasterizer
             var model = BoundingBox.Empty;
             foreach (var node in scene.Graph.Traverse())
             {
-                if (node.Object is not { } cube || !node.IsVisible || !cube.Properties.ContainsKey("bedrock.cubeId")) continue;
+                if (node.Object is not { } cube || !Visible(node) || !cube.Properties.ContainsKey("bedrock.cubeId")) continue;
                 var world = node.GetWorldMatrix();
                 foreach (var mesh in cube.Meshes)
                 foreach (var vertex in mesh.Vertices)
@@ -162,7 +171,12 @@ internal static class BedrockBlockRasterizer
         SceneObject? owner = null;
         foreach (var node in scene.Graph.Traverse())
         {
-            if (node.Object is not { } obj || !obj.Properties.ContainsKey("bedrock.cubeId") || !node.IsVisible) continue;
+            if (node.Object is not { } obj || !obj.Properties.ContainsKey("bedrock.cubeId")) continue;
+            if (!Visible(node))
+            {
+                obj.Meshes.Clear();
+                continue;
+            }
             owner ??= obj;
             BlockState? exact = null;
             if (obj.Properties.TryGetValue("nexus_block", out var id))

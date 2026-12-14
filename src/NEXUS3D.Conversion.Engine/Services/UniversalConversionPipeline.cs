@@ -141,73 +141,84 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
 
             // Step 2: Parse source format into USM (Scene3D)
             progress?.Report(0.20);
-            IFormatParser parser = ResolveParser(effectiveRequest.SourceFormat, fullSourcePath);
-            context.Log($"Decoding source stream with {parser.GetType().Name}...");
-
-            await using var sourceStream = new FileStream(
-                fullSourcePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 65536,
-                useAsync: true);
-
-            var parseOptions = new ParseOptions
+            Scene3D scene;
+            if (effectiveRequest.ViewportPose is { } pose &&
+                effectiveRequest.SourceFormat == ModelFormatType.BedrockGeometry &&
+                effectiveRequest.TargetFormat == ModelFormatType.Schematic)
             {
-                StrictValidation = false,
-                PreserveUnknownData = true,
-                SourceFileName = fullSourcePath,
-                BaseDirectory = Path.GetDirectoryName(fullSourcePath)
-            };
-
-            await using var transcodedUtf8Stream =
-                effectiveRequest.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson ||
-                JsonModelFormatSniffer.IsPlainJsonExtension(fullSourcePath) ||
-                (parser is IModelFormatParser modelParser &&
-                 modelParser.SupportedFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
-                    ? await TryTranscodeUtf16BomToUtf8Async(sourceStream, parseOptions.MaxInputBytes, cancellationToken).ConfigureAwait(false)
-                    : null;
-            Stream effectiveSourceStream = transcodedUtf8Stream ?? (Stream)sourceStream;
-
-            var parseResult = await parser.ParseToSceneAsync(
-                effectiveSourceStream,
-                parseOptions,
-                cancellationToken).ConfigureAwait(false);
-
-            if ((parseResult.IsFailure || parseResult.Value is null) &&
-                JsonModelFormatSniffer.IsPlainJsonExtension(fullSourcePath) &&
-                effectiveRequest.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                // Rasterization consumes meshes, so keep the editable scene intact.
+                scene = pose.DeepClone();
+            }
+            else
             {
-                var alternateFormat = effectiveRequest.SourceFormat == ModelFormatType.BedrockGeometry
-                    ? ModelFormatType.VoxelJson
-                    : ModelFormatType.BedrockGeometry;
-                try
+                IFormatParser parser = ResolveParser(effectiveRequest.SourceFormat, fullSourcePath);
+                context.Log($"Decoding source stream with {parser.GetType().Name}...");
+
+                await using var sourceStream = new FileStream(
+                    fullSourcePath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read,
+                    bufferSize: 65536,
+                    useAsync: true);
+
+                var parseOptions = new ParseOptions
                 {
-                    var altParser = ResolveParser(alternateFormat, fullSourcePath);
-                    if (!ReferenceEquals(altParser, parser))
+                    StrictValidation = false,
+                    PreserveUnknownData = true,
+                    SourceFileName = fullSourcePath,
+                    BaseDirectory = Path.GetDirectoryName(fullSourcePath)
+                };
+
+                await using var transcodedUtf8Stream =
+                    effectiveRequest.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson ||
+                    JsonModelFormatSniffer.IsPlainJsonExtension(fullSourcePath) ||
+                    (parser is IModelFormatParser modelParser &&
+                     modelParser.SupportedFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                        ? await TryTranscodeUtf16BomToUtf8Async(sourceStream, parseOptions.MaxInputBytes, cancellationToken).ConfigureAwait(false)
+                        : null;
+                Stream effectiveSourceStream = transcodedUtf8Stream ?? (Stream)sourceStream;
+
+                var parseResult = await parser.ParseToSceneAsync(
+                    effectiveSourceStream,
+                    parseOptions,
+                    cancellationToken).ConfigureAwait(false);
+
+                if ((parseResult.IsFailure || parseResult.Value is null) &&
+                    JsonModelFormatSniffer.IsPlainJsonExtension(fullSourcePath) &&
+                    effectiveRequest.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson)
+                {
+                    var alternateFormat = effectiveRequest.SourceFormat == ModelFormatType.BedrockGeometry
+                        ? ModelFormatType.VoxelJson
+                        : ModelFormatType.BedrockGeometry;
+                    try
                     {
-                        effectiveSourceStream.Position = 0;
-                        var altResult = await altParser.ParseToSceneAsync(effectiveSourceStream, parseOptions, cancellationToken).ConfigureAwait(false);
-                        if (altResult.IsSuccess && altResult.Value is not null)
+                        var altParser = ResolveParser(alternateFormat, fullSourcePath);
+                        if (!ReferenceEquals(altParser, parser))
                         {
-                            parseResult = altResult;
-                            effectiveRequest = effectiveRequest with { SourceFormat = alternateFormat };
-                            context.Log($"Recovered plain .json parse using alternate format '{alternateFormat}'.");
+                            effectiveSourceStream.Position = 0;
+                            var altResult = await altParser.ParseToSceneAsync(effectiveSourceStream, parseOptions, cancellationToken).ConfigureAwait(false);
+                            if (altResult.IsSuccess && altResult.Value is not null)
+                            {
+                                parseResult = altResult;
+                                effectiveRequest = effectiveRequest with { SourceFormat = alternateFormat };
+                                context.Log($"Recovered plain .json parse using alternate format '{alternateFormat}'.");
+                            }
                         }
                     }
+                    catch (InvalidOperationException)
+                    {
+                        // Alternate parser not registered; keep primary parse error
+                    }
                 }
-                catch (InvalidOperationException)
+
+                if (parseResult.IsFailure || parseResult.Value is null)
                 {
-                    // Alternate parser not registered; keep primary parse error
+                    return Fail(context, parseResult.Error.Code ?? "PARSE_FAILED", parseResult.Error.Message ?? "Parsing to USM failed.");
                 }
-            }
 
-            if (parseResult.IsFailure || parseResult.Value is null)
-            {
-                return Fail(context, parseResult.Error.Code ?? "PARSE_FAILED", parseResult.Error.Message ?? "Parsing to USM failed.");
+                scene = parseResult.Value;
             }
-
-            Scene3D scene = parseResult.Value;
             context.Scene = scene;
             context.Log($"Successfully parsed into USM: Scene '{scene.Name}' ({scene.CalculateStatistics().NodeCount} nodes).");
 

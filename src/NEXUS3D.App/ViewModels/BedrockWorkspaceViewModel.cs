@@ -123,6 +123,47 @@ public sealed partial class BedrockBoneNodeViewModel : ObservableObject
     public string? ParentName { get; init; }
     public required string Pivot { get; init; }
     public required string Rotation { get; init; }
+    private SceneNode? _joint;
+    private Vector3D _original;
+    private Action? _refresh;
+    [ObservableProperty] private double _angleX;
+    [ObservableProperty] private double _angleY;
+    [ObservableProperty] private double _angleZ;
+
+    public void BindJoint(SceneNode? node, Vector3D original, Action refresh)
+    {
+        _joint = null;
+        _original = original;
+        var angles = original;
+        if (node?.Object?.Properties.TryGetValue("editor.pose", out var saved) == true)
+            angles = new Vector3D(saved[0].GetDouble(), saved[1].GetDouble(), saved[2].GetDouble());
+        AngleX = angles.X;
+        AngleY = angles.Y;
+        AngleZ = angles.Z;
+        _joint = node;
+        _refresh = refresh;
+    }
+
+    partial void OnAngleXChanged(double value) => UpdateJoint();
+    partial void OnAngleYChanged(double value) => UpdateJoint();
+    partial void OnAngleZChanged(double value) => UpdateJoint();
+
+    private void UpdateJoint()
+    {
+        var angles = new Vector3D(AngleX, AngleY, AngleZ);
+        if (_joint?.Object is not { } obj || !angles.IsFinite()) return;
+        _joint.LocalTransform.Rotation = BedrockCoordinateConverter.BedrockRotationToUsmQuaternion(angles);
+        obj.Properties["editor.pose"] = JsonSerializer.SerializeToElement(new[] { AngleX, AngleY, AngleZ });
+        _refresh?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ResetJoint()
+    {
+        AngleX = _original.X;
+        AngleY = _original.Y;
+        AngleZ = _original.Z;
+    }
 
     [ObservableProperty]
     private bool _isSelected;
@@ -427,6 +468,7 @@ public sealed partial class BedrockWorkspaceViewModel : ObservableObject
                         Rotation = FormatRotation3(effectiveRot)
                     };
 
+                    boneVm.BindJoint(boneNode, effectiveRot, () => ViewportRefresher?.Invoke());
                     List<SceneNode> cubeChildNodes = boneNode is not null
                         ? boneNode.Children
                             .Where(c => c.Object?.Properties.ContainsKey("bedrock.cubeIndex") == true)

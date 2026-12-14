@@ -538,6 +538,26 @@
                             <Border Grid.Row="3" Background="#14141A" Padding="12,10">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <StackPanel>
+                                        <StackPanel DataContext="{Binding BedrockWorkspace.SelectedBone}">
+                                            <TextBlock Text="{Binding Name, StringFormat='Khớp · {0}'}" Foreground="#00CEC9" FontWeight="Bold" Margin="0,0,0,6"/>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="X°" Width="24" Foreground="White"/>
+                                                <TextBox DockPanel.Dock="Right" Width="52" Text="{Binding AngleX, UpdateSourceTrigger=LostFocus, StringFormat=F1}"/>
+                                                <Slider Minimum="-180" Maximum="180" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding AngleX}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Y°" Width="24" Foreground="White"/>
+                                                <TextBox DockPanel.Dock="Right" Width="52" Text="{Binding AngleY, UpdateSourceTrigger=LostFocus, StringFormat=F1}"/>
+                                                <Slider Minimum="-180" Maximum="180" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding AngleY}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Z°" Width="24" Foreground="White"/>
+                                                <TextBox DockPanel.Dock="Right" Width="52" Text="{Binding AngleZ, UpdateSourceTrigger=LostFocus, StringFormat=F1}"/>
+                                                <Slider Minimum="-180" Maximum="180" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding AngleZ}"/>
+                                            </DockPanel>
+                                            <Button Content="Đặt lại khớp" Command="{Binding ResetJointCommand}" Margin="0,5"/>
+                                        </StackPanel>
+                                        <Button Content="Xuất tư thế hiện tại → .schem" Command="{Binding ConvertActiveModelCommand}" Margin="0,0,0,10"/>
                                         <!-- Dedicated GEOMETRY DIAGNOSTICS Panel -->
                                         <Border Background="#181822" BorderBrush="#2A2A38" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,10">
                                             <StackPanel>

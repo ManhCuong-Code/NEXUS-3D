@@ -14,7 +14,11 @@ public sealed record ConversionRequest(
     ModelFormatType SourceFormat,
     ModelFormatType TargetFormat,
     ConversionOptions? Options = null,
-    Guid? ProfileId = null);
+    Guid? ProfileId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Scene3D? ViewportPose { get; init; }
+}
 
 /// <summary>
 /// Runtime context holding execution state, intermediate USM scene, telemetry, and diagnostics.

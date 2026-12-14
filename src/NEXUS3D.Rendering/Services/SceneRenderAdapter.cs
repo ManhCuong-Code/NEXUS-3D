@@ -263,7 +263,7 @@ public sealed class SceneRenderAdapter : IRenderSceneAdapter
         return result;
     }
 
-    private static Matrix4x4 ToNumericsMatrix(Matrix4x4D m) =>
+    public static Matrix4x4 ToNumericsMatrix(Matrix4x4D m) =>
         new(
             (float)m.M11, (float)m.M21, (float)m.M31, (float)m.M41,
             (float)m.M12, (float)m.M22, (float)m.M32, (float)m.M42,

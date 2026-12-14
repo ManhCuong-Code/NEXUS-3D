@@ -1,3 +1,8 @@
+# NEXUS-3D 1.4.0
+
+- Rotate individual Bedrock joints on X, Y and Z and reset each joint to its original pose.
+- Export the current viewport pose to Sponge schematic with child transforms, visibility and selected skin. Keep the editable model intact.
+
 # NEXUS-3D 1.3.0
 
 - Select a Minecraft Java JAR with version.json to match JSON colors against its block textures and write its DataVersion. CLI users can pass --minecraft-jar.

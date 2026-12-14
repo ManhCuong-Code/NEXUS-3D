@@ -83,6 +83,32 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportCurrentPose_RotatesChildAroundPivotWithoutConsumingSource()
+    {
+        string input = Path.Combine(_tempDirectory, "pose.geo.json");
+        await File.WriteAllTextAsync(input, """
+            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.pose"},
+            "bones":[{"name":"root","pivot":[0,0,0]},{"name":"arm","parent":"root","pivot":[2,0,0]},
+            {"name":"hand","parent":"arm","pivot":[2,0,0],"cubes":[{"origin":[2,0,0],"size":[4,1,1],"uv":[0,0],"color":"#8E2020"}]}]}]}
+            """);
+        await using var source = File.OpenRead(input);
+        var scene = (await new BedrockGeometryFormatParser().ReadAsync(source)).Scene!;
+        var arm = scene.Graph.Traverse().Single(n => n.Name == "arm");
+        arm.LocalTransform.Rotation = NEXUS3D.Formats.BedrockGeometry.Conversion.BedrockCoordinateConverter
+            .BedrockRotationToUsmQuaternion(new(0, 0, 90));
+        string output = Path.Combine(_tempDirectory, "pose.schem");
+        var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, output,
+            ModelFormatType.BedrockGeometry, ModelFormatType.Schematic,
+            Options: new ConversionOptions { SchematicLongestEdge = 4 }) { ViewportPose = scene });
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var stream = File.OpenRead(output);
+        var doc = await new NEXUS3D.Formats.Schematic.Sponge.SpongeSchematicReader().ReadAsync(stream);
+        Assert.Equal((1, 4, 1), (doc.Dimensions.Width, doc.Dimensions.Height, doc.Dimensions.Length));
+        Assert.All(doc.BlockIndices, index => Assert.Equal("red_concrete", doc.Palette.EntriesByIndex[index].BlockState.Name));
+        Assert.Contains(scene.Graph.Traverse(), n => n.Object?.Meshes.Count > 0);
+    }
+
+    [Fact]
     public async Task Convert_VoxelJson_To_Schematic_Succeeds()
     {
         string sourceFile = GetFixturePath(Path.Combine("tests", "Fixtures", "Json", "voxel_cuboid_lantern.json"));
