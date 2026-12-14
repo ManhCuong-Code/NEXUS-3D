@@ -39,8 +39,6 @@ public sealed partial class MainWindowViewModel : BaseViewModel
     [NotifyPropertyChangedFor(nameof(IsImportActive))]
     [NotifyPropertyChangedFor(nameof(IsConverterActive))]
     [NotifyPropertyChangedFor(nameof(IsViewportActive))]
-    [NotifyPropertyChangedFor(nameof(IsVoxelizationActive))]
-    [NotifyPropertyChangedFor(nameof(IsBatchActive))]
     [NotifyPropertyChangedFor(nameof(IsFileManagerActive))]
     [NotifyPropertyChangedFor(nameof(IsSettingsActive))]
     [NotifyPropertyChangedFor(nameof(IsExtensionHubActive))]
@@ -97,8 +95,6 @@ public sealed partial class MainWindowViewModel : BaseViewModel
     public bool IsImportActive => ActiveModule == NavigationModule.Import;
     public bool IsConverterActive => ActiveModule == NavigationModule.Converter;
     public bool IsViewportActive => ActiveModule == NavigationModule.Viewport;
-    public bool IsVoxelizationActive => ActiveModule == NavigationModule.Voxelization;
-    public bool IsBatchActive => ActiveModule == NavigationModule.BatchProcessing;
     public bool IsFileManagerActive => ActiveModule == NavigationModule.FileManager;
     public bool IsSettingsActive => ActiveModule == NavigationModule.Settings;
     public bool IsExtensionHubActive => ActiveModule == NavigationModule.ExtensionHub;
@@ -198,12 +194,6 @@ public sealed partial class MainWindowViewModel : BaseViewModel
 
     [RelayCommand]
     public Task NavigateViewportAsync() => _navigationService.NavigateToAsync(NavigationModule.Viewport);
-
-    [RelayCommand]
-    public Task NavigateVoxelizationAsync() => _navigationService.NavigateToAsync(NavigationModule.Voxelization);
-
-    [RelayCommand]
-    public Task NavigateBatchAsync() => _navigationService.NavigateToAsync(NavigationModule.BatchProcessing);
 
     [RelayCommand]
     public Task NavigateFileManagerAsync() => _navigationService.NavigateToAsync(NavigationModule.FileManager);
@@ -511,8 +501,6 @@ public sealed partial class MainWindowViewModel : BaseViewModel
             case "nav.import": await NavigateImportAsync(); break;
             case "nav.convert": await NavigateConverterAsync(); break;
             case "nav.editor": await NavigateViewportAsync(); break;
-            case "nav.voxelization": await NavigateVoxelizationAsync(); break;
-            case "nav.batch": await NavigateBatchAsync(); break;
             case "nav.plugins": await NavigateExtensionHubAsync(); break;
             case "nav.settings": await NavigateSettingsAsync(); break;
         }

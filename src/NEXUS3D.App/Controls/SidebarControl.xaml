@@ -175,48 +175,6 @@
                         </TextBlock>
                     </RadioButton>
 
-                    <!-- 5. Voxelization -->
-                    <RadioButton Style="{StaticResource Style.SidebarNavButton}"
-                                 GroupName="MainNav"
-                                 Tag="{StaticResource Icon.Voxel}"
-                                 IsChecked="{Binding IsVoxelizationActive, Mode=OneWay}"
-                                 Command="{Binding NavigateVoxelizationCommand}"
-                                 ToolTip="Voxelization Engine (Ctrl+5)">
-                        <TextBlock Text="Voxelization">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </RadioButton>
-
-                    <!-- 6. Batch Processing -->
-                    <RadioButton Style="{StaticResource Style.SidebarNavButton}"
-                                 GroupName="MainNav"
-                                 Tag="{StaticResource Icon.Batch}"
-                                 IsChecked="{Binding IsBatchActive, Mode=OneWay}"
-                                 Command="{Binding NavigateBatchCommand}"
-                                 ToolTip="Batch Processing Studio (Ctrl+6)">
-                        <TextBlock Text="Batch Processing">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </RadioButton>
-
                     <!-- 7. Plugin Manager -->
                     <RadioButton Style="{StaticResource Style.SidebarNavButton}"
                                  GroupName="MainNav"

@@ -1,3 +1,8 @@
+# NEXUS-3D 1.4.1
+
+- Remove the Voxelization and Batch Processing workspaces, dashboard shortcut, menu entries and keyboard shortcuts from the Windows app.
+- Simplify the converter to a single-model workspace. Bedrock joint editing and current-pose schematic export remain available.
+
 # NEXUS-3D 1.4.0
 
 - Rotate individual Bedrock joints on X, Y and Z and reset each joint to its original pose.

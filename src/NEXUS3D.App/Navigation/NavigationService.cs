@@ -32,24 +32,14 @@ public sealed class NavigationService : INavigationService
                 break;
             case NavigationModule.Converter:
                 var convVm = _serviceProvider.GetRequiredService<ConverterViewModel>();
-                convVm.SelectedWorkspaceTab = 0;
                 targetViewModel = convVm;
                 break;
             case NavigationModule.Import:
                 var importVm = _serviceProvider.GetRequiredService<ConverterViewModel>();
-                importVm.SelectedWorkspaceTab = 0;
                 targetViewModel = importVm;
-                break;
-            case NavigationModule.BatchProcessing:
-                var batchVm = _serviceProvider.GetRequiredService<ConverterViewModel>();
-                batchVm.SelectedWorkspaceTab = 1;
-                targetViewModel = batchVm;
                 break;
             case NavigationModule.Viewport:
                 targetViewModel = _serviceProvider.GetRequiredService<ViewportViewModel>();
-                break;
-            case NavigationModule.Voxelization:
-                targetViewModel = _serviceProvider.GetRequiredService<VoxelizationViewModel>();
                 break;
             case NavigationModule.FileManager:
                 targetViewModel = _serviceProvider.GetRequiredService<FileManagerViewModel>();

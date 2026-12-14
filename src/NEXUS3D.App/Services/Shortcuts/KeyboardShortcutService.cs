@@ -87,8 +87,6 @@ public sealed class KeyboardShortcutService : IKeyboardShortcutService
         Add("nav.import", "Navigate to Import", "Switch workspace to Import dialog", ShortcutCategory.Navigation, ShortcutScope.Global, Key.D2, ModifierKeys.Control);
         Add("nav.convert", "Navigate to Convert", "Switch workspace to 3D Converter", ShortcutCategory.Navigation, ShortcutScope.Global, Key.D3, ModifierKeys.Control);
         Add("nav.editor", "Navigate to 3D Editor", "Switch workspace to 3D Viewport Editor", ShortcutCategory.Navigation, ShortcutScope.Global, Key.D4, ModifierKeys.Control);
-        Add("nav.voxelization", "Navigate to Voxelization", "Switch workspace to Voxelization Engine", ShortcutCategory.Navigation, ShortcutScope.Global, Key.D5, ModifierKeys.Control);
-        Add("nav.batch", "Navigate to Batch Processing", "Switch workspace to Batch Conversion Studio", ShortcutCategory.Navigation, ShortcutScope.Global, Key.D6, ModifierKeys.Control);
         Add("nav.plugins", "Navigate to Plugin Hub", "Switch workspace to Extension & Plugin Hub", ShortcutCategory.Navigation, ShortcutScope.Global, Key.D7, ModifierKeys.Control);
         Add("nav.settings", "Navigate to Settings", "Switch workspace to Settings & Preferences", ShortcutCategory.Navigation, ShortcutScope.Global, Key.OemComma, ModifierKeys.Control);
     }

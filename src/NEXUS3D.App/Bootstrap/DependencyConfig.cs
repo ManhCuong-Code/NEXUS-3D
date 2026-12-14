@@ -152,7 +152,6 @@ public static class DependencyConfig
         services.AddSingleton<VoxelWorkspaceViewModel>();
         services.AddSingleton<BedrockWorkspaceViewModel>();
         services.AddSingleton<ViewportViewModel>();
-        services.AddSingleton<VoxelizationViewModel>();
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<ConverterViewModel>();
         services.AddSingleton<FileManagerViewModel>();

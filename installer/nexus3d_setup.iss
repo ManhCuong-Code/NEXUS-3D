@@ -1,12 +1,12 @@
 ; ==============================================================================
 ; NEXUS-3D Professional Windows Installer Configuration (Inno Setup 6)
 ; Product: NEXUS-3D – Universal 3D Model Converter & Editor
-; Version: 1.4.0
+; Version: 1.4.1
 ; Architecture: Windows 64-bit (x64)
 ; ==============================================================================
 
 #define MyAppName "NEXUS-3D"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.4.1"
 #define MyAppPublisher "ManhCuong-Code"
 #define MyAppURL "https://github.com/ManhCuong-Code/NEXUS-3D"
 #define MyAppExeName "NEXUS3D.App.exe"

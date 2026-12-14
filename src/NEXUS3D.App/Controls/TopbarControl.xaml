@@ -179,14 +179,12 @@
 
                     <!-- Model Menu -->
                     <MenuItem Header="_Model" Style="{StaticResource Style.ModernMenuItem}">
-                        <MenuItem Header="Voxelize Mesh..." InputGestureText="Ctrl+5" Command="{Binding NavigateVoxelizationCommand}" Style="{StaticResource Style.ModernMenuItem}" />
                         <MenuItem Header="Inspect Model Geometry" Command="{Binding NavigateViewportCommand}" Style="{StaticResource Style.ModernMenuItem}" />
                     </MenuItem>
 
                     <!-- Convert Menu -->
                     <MenuItem Header="_Convert" Style="{StaticResource Style.ModernMenuItem}">
                         <MenuItem Header="Convert Current Model..." InputGestureText="Ctrl+3" Command="{Binding NavigateConverterCommand}" Style="{StaticResource Style.ModernMenuItem}" />
-                        <MenuItem Header="Batch Processing Studio..." InputGestureText="Ctrl+6" Command="{Binding NavigateBatchCommand}" Style="{StaticResource Style.ModernMenuItem}" />
                         <MenuItem Header="Conversion History &amp; Logs" Command="{Binding NavigateFileManagerCommand}" Style="{StaticResource Style.ModernMenuItem}" />
                     </MenuItem>
 

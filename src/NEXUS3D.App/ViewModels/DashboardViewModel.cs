@@ -164,10 +164,6 @@ public sealed partial class DashboardViewModel : BaseViewModel
         _navigationService.NavigateToAsync(NavigationModule.Converter);
 
     [RelayCommand]
-    public Task BatchConvertAsync() =>
-        _navigationService.NavigateToAsync(NavigationModule.BatchProcessing);
-
-    [RelayCommand]
     public async Task OpenSchematicAsync()
     {
         var schematicDesc = _formatRegistry.GetByFormatType(Domain.Enums.ModelFormatType.Schematic);
