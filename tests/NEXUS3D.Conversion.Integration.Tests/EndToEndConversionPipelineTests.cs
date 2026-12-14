@@ -181,7 +181,15 @@ public sealed class EndToEndConversionPipelineTests : IDisposable
             for (int x = 0; x < 16; x++)
                 png.SetPixel(x,y,System.Drawing.Color.FromArgb((x % 2 == 1 && y % 2 == 1) ? 0 : 255,
                     x < 8 ? System.Drawing.Color.FromArgb(142,32,32) : System.Drawing.Color.FromArgb(44,46,143)));
-            png.Save(Path.Combine(_tempDirectory, "patch.png"), System.Drawing.Imaging.ImageFormat.Png);
+            var skins = Directory.CreateDirectory(Path.Combine(_tempDirectory, "skins"));
+            png.Save(Path.Combine(skins.FullName, "patch.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        foreach (int width in new[] { 2, 5, 16 })
+        {
+            var blocks = await ReadConvertedBlocks(input, ModelFormatType.BedrockGeometry, width);
+            Assert.Contains("red_concrete", blocks);
+            Assert.Contains("blue_concrete", blocks);
+            Assert.DoesNotContain("stone", blocks);
         }
         string output = Path.Combine(_tempDirectory, "original.schem");
         var result = await _pipeline.ExecuteAsync(new ConversionRequest(input, output, ModelFormatType.BedrockGeometry,

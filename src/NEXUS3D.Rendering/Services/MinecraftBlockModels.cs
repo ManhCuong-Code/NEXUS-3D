@@ -242,7 +242,14 @@ internal sealed class MinecraftBlockModels(string packRoot, RenderScene scene)
         if (!Regex.IsMatch(ns, "^[a-z0-9_-][a-z0-9_.-]*$") ||
             !Regex.IsMatch(path, "^[a-z0-9_./-]+$") || path.Split('/').Any(s => s is "" or "." or ".."))
             throw new InvalidDataException("invalid resource identifier");
-        return Path.Combine(packRoot, "assets", ns, kind, path + extension);
+        var file = Path.Combine(packRoot, "assets", ns, kind, path + extension);
+        if (kind == "textures" && path.StartsWith("block/") && !File.Exists(file))
+        {
+            string legacy = Path.Combine(packRoot, "assets", ns, kind, "blocks", path[6..] + extension);
+            if (File.Exists(legacy)) return legacy;
+            if (ns == "minecraft") return Path.Combine(packRoot, "textures", "blocks", path[6..] + extension);
+        }
+        return file;
     }
 
     private JsonElement Json(string file)

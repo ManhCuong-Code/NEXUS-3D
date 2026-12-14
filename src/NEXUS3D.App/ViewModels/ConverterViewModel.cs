@@ -95,6 +95,21 @@ public sealed partial class ConverterViewModel : BaseViewModel
     private int _schematicLongestEdge;
 
     [ObservableProperty]
+    private string? _minecraftJar;
+
+    [RelayCommand]
+    private void ChooseMinecraftJar()
+    {
+        var picker = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Chọn phiên bản Minecraft Java",
+            InitialDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft", "versions"),
+            Filter = "Minecraft Java (*.jar)|*.jar"
+        };
+        if (picker.ShowDialog() == true) MinecraftJar = picker.FileName;
+    }
+
+    [ObservableProperty]
     private double _targetVoxelSize = 1.0;
 
     [ObservableProperty]
@@ -470,7 +485,7 @@ public sealed partial class ConverterViewModel : BaseViewModel
             var options = new ConversionOptions
             {
                 ScaleFactor = ScaleFactor,
-                SchematicLongestEdge = SchematicLongestEdge,
+                MinecraftJar = MinecraftJar, SchematicLongestEdge = SchematicLongestEdge,
                 MeshingMode = GreedyMeshing ? MeshingAlgorithm.GreedyMeshing : SelectedMeshingMode,
                 PreserveMaterials = PreserveMaterials,
                 AutoCorrectWindingOrder = AutoCorrectWindingOrder,
@@ -753,7 +768,7 @@ public sealed partial class ConverterViewModel : BaseViewModel
             var options = new ConversionOptions
             {
                 ScaleFactor = ScaleFactor,
-                SchematicLongestEdge = SchematicLongestEdge,
+                MinecraftJar = MinecraftJar, SchematicLongestEdge = SchematicLongestEdge,
                 MeshingMode = GreedyMeshing ? MeshingAlgorithm.GreedyMeshing : SelectedMeshingMode,
                 PreserveMaterials = PreserveMaterials,
                 VoxelizationMode = BatchEnableVoxelization ? SelectedVoxelizationMode : VoxelizationMode.SurfaceOnly

@@ -349,12 +349,37 @@ public sealed partial class ViewportViewModel : BaseViewModel
         if (ActiveTab is not { RawUsmScene: { } source, Category: FormatCategory.MinecraftSchematic } tab) return;
         var picker = new OpenFolderDialog { Title = "Chọn thư mục resource pack chứa assets" };
         if (picker.ShowDialog() != true) return;
-        if (!Directory.Exists(Path.Combine(picker.FolderName, "assets")))
+        await ApplyPackAsync(picker.FolderName, tab, source);
+    }
+
+    [RelayCommand]
+    private async Task OpenBlockArchiveAsync()
+    {
+        if (ActiveTab is not { RawUsmScene: { } source, Category: FormatCategory.MinecraftSchematic } tab) return;
+        var picker = new OpenFileDialog { Filter = "Minecraft resource pack|*.zip;*.jar;*.mcpack" };
+        if (picker.ShowDialog() != true) return;
+        try
         {
-            WarningMessage = "Thư mục đã chọn thiếu thư mục con assets.";
+            var root = await Task.Run(() => NEXUS3D.Rendering.Services.BlockPackArchive.ExtractPack(picker.FileName));
+            await ApplyPackAsync(root, tab, source);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            WarningMessage = $"Không thể đọc resource pack. {ex.Message}";
+        }
+    }
+
+    private async Task ApplyPackAsync(string folder, WorkspaceDocumentTab tab, Scene3D source)
+    {
+        static bool IsPack(string path) => Directory.Exists(Path.Combine(path, "assets")) ||
+            Directory.Exists(Path.Combine(path, "textures", "blocks"));
+        var root = IsPack(folder) ? folder : Directory.EnumerateDirectories(folder).FirstOrDefault(IsPack);
+        if (root == null)
+        {
+            WarningMessage = "Không tìm thấy assets hoặc textures/blocks trong gói.";
             return;
         }
-        _renderService.UpdateSettings(_renderService.Settings with { BlockResourcePack = picker.FolderName });
+        _renderService.UpdateSettings(_renderService.Settings with { BlockResourcePack = root });
         await RefreshPreviewAsync(tab, source);
     }
 

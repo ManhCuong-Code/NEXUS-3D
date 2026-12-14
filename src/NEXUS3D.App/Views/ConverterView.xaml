@@ -157,6 +157,7 @@
                                         </StackPanel>
                                     </UniformGrid>
 
+                                    <DockPanel Margin="0,0,0,5"><Button Command="{Binding ChooseMinecraftJarCommand}" Content="Minecraft Java (.jar)…" Padding="6,3" /><TextBox Margin="5,0,0,0" Text="{Binding MinecraftJar, UpdateSourceTrigger=PropertyChanged}" ToolTip="Chọn JAR phiên bản để so màu JSON → SCHEM. Xóa đường dẫn để dùng bảng mặc định." /></DockPanel>
                                     <TextBlock Text="Schematic longest edge (blocks)" Style="{StaticResource Text.MutedCaption}" />
                                     <DockPanel Margin="0,4,0,10" ToolTip="For Bedrock or schematic input. Zero uses the original sizing. A positive value fits the longest edge and keeps proportions.">
                                         <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding SchematicLongestEdge}" />
@@ -376,6 +377,7 @@
                                               Padding="8,6"
                                               Margin="0,0,0,10" />
 
+                                    <DockPanel Margin="0,0,0,5"><Button Command="{Binding ChooseMinecraftJarCommand}" Content="Minecraft Java (.jar)…" Padding="6,3" /><TextBox Margin="5,0,0,0" Text="{Binding MinecraftJar, UpdateSourceTrigger=PropertyChanged}" ToolTip="Chọn JAR phiên bản để so màu JSON → SCHEM. Xóa đường dẫn để dùng bảng mặc định." /></DockPanel>
                                     <TextBlock Text="Schematic longest edge (blocks, 0 = original)" Style="{StaticResource Text.MutedCaption}" />
                                     <DockPanel Margin="0,4,0,10">
                                         <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding SchematicLongestEdge}" />

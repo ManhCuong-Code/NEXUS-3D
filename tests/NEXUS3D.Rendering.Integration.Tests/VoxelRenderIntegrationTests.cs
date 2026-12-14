@@ -30,6 +30,31 @@ public sealed class VoxelRenderIntegrationTests
     }
 
     [Fact]
+    public void PackArchiveExtractsOnlyModelAndTextureAssets()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(folder.FullName, "pack.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                zip.CreateEntry("assets/minecraft/models/block/a.json");
+                zip.CreateEntry("textures/blocks/a.png");
+                zip.CreateEntry("../assets/minecraft/textures/block/a.png");
+                zip.CreateEntry("other.exe");
+            }
+            var root = BlockPackArchive.ExtractPack(file);
+            try
+            {
+                Assert.True(File.Exists(Path.Combine(root, "assets/minecraft/models/block/a.json")));
+                Assert.True(File.Exists(Path.Combine(root, "textures/blocks/a.png")));
+                Assert.Equal(2, Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length);
+            }
+            finally { Directory.Delete(root, true); }
+        }
+        finally { folder.Delete(true); }
+    }
+    [Fact]
     public void ResourcePackSlabUsesHalfHeightAndReportsMissingTexture()
     {
         var root = Directory.CreateTempSubdirectory();

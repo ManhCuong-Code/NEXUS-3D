@@ -366,14 +366,28 @@ public sealed class UniversalConversionPipeline : IUniversalConversionPipeline
         ConversionContext context,
         CancellationToken cancellationToken)
     {
+        Func<int, int, int, int, NEXUS3D.Domain.Voxels.BlockState> match =
+            (r, g, b, _) => NEXUS3D.Formats.BedrockGeometry.Conversion.MinecraftBlockColors.Nearest(r, g, b);
+        if (request.TargetFormat == ModelFormatType.Schematic &&
+            request.SourceFormat is ModelFormatType.BedrockGeometry or ModelFormatType.VoxelJson &&
+            context.Options.MinecraftJar is { Length: > 0 } jar)
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1)) throw new PlatformNotSupportedException();
+            var palette = VersionPalette.Load(jar, cancellationToken);
+            match = palette.Match;
+            var ext = new NEXUS3D.Domain.Metadata.ExtensionData("minecraft:schematic");
+            ext.Values["dataVersion"] = System.Text.Json.JsonSerializer.SerializeToElement(palette.DataVersion);
+            scene.Metadata.Extensions["minecraft:schematic"] = ext;
+            context.Log($"Minecraft DataVersion {palette.DataVersion}: {palette.Count} textured blocks");
+        }
         if (request.SourceFormat == ModelFormatType.VoxelJson && request.TargetFormat == ModelFormatType.Schematic)
-            VoxelJsonBlockColors.Apply(scene, cancellationToken);
+            VoxelJsonBlockColors.Apply(scene, request.SourceFilePath, cancellationToken, context.Warn, match);
         int edge = context.Options.SchematicLongestEdge;
         if (edge is < 0 or > 512) throw new ArgumentOutOfRangeException(nameof(context.Options.SchematicLongestEdge));
         if (edge > 0 && request.SourceFormat is (ModelFormatType.Schematic or ModelFormatType.VoxelJson) && request.TargetFormat == ModelFormatType.Schematic)
             SchematicResizer.Resize(scene, edge, cancellationToken);
         if (request.SourceFormat == ModelFormatType.BedrockGeometry && request.TargetFormat == ModelFormatType.Schematic)
-            BedrockBlockRasterizer.Fill(scene, request.SourceFilePath, context.Options.TargetVoxelSize / context.Options.ScaleFactor, edge, cancellationToken);
+            BedrockBlockRasterizer.Fill(scene, request.SourceFilePath, context.Options.TargetVoxelSize / context.Options.ScaleFactor, edge, cancellationToken, context.Warn, match);
 
         // 3. Mesh -> Voxel
         if (request.TargetFormat is ModelFormatType.Schematic or ModelFormatType.VoxelJson)

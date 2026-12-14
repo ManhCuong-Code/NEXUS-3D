@@ -21,7 +21,7 @@ public static class MinecraftBlockColors
     private static readonly Vector3D[] PaletteLab = Colors.Select(c =>
         ToOklab(c.Rgb >> 16, (c.Rgb >> 8) & 255, c.Rgb & 255)).ToArray();
 
-    private static Vector3D ToOklab(int r, int g, int b)
+    public static Vector3D ToOklab(int r, int g, int b)
     {
         static double Linear(int channel) => channel <= 10 ? channel / 3294.6 : Math.Pow((channel / 255.0 + .055) / 1.055, 2.4);
         double red = Linear(r), green = Linear(g), blue = Linear(b);

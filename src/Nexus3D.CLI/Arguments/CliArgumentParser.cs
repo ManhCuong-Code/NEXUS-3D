@@ -99,6 +99,15 @@ public static class CliArgumentParser
             {
                 result.GreedyMeshing = false;
             }
+            else if (lower == "--minecraft-jar")
+            {
+                if (++i >= args.Length || !File.Exists(args[i]))
+                {
+                    result.ParseError = "--minecraft-jar requires an existing Minecraft Java JAR.";
+                    return;
+                }
+                result.MinecraftJar = args[i];
+            }
             else if (lower == "--schem-size")
             {
                 if (++i >= args.Length || !int.TryParse(args[i], out int blocks) || blocks is < 1 or > 512)

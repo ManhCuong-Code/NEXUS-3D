@@ -34,6 +34,20 @@ internal static class BedrockBlockRasterizer
         public Color GetPixel(int x, int y) => Color.FromArgb(Pixels[y * Width + x]);
     }
 
+    internal static VoxelColor? MaterialColor(string model, string reference)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1) || Path.IsPathRooted(reference) ||
+            reference.Contains(':') || string.IsNullOrWhiteSpace(reference)) return null;
+        var root = Path.GetDirectoryName(Path.GetFullPath(model))! + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(root, reference));
+        if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) path += ".png";
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
+        var face = new Surface(Vector3D.Zero, new(1,0,0), new(0,1,0), new(0,0,1),
+            new(0,0), new(1,0), new(0,1));
+        var pixel = SampleFace(Texture.Read(path), face, new(.5,.5,0));
+        return new VoxelColor(pixel.R / 255d, pixel.G / 255d, pixel.B / 255d, pixel.A / 255d);
+    }
+
     private static Color SampleFace(Texture bitmap, Surface face, Vector3D point)
     {
         var delta = point - face.Origin;
@@ -87,11 +101,35 @@ internal static class BedrockBlockRasterizer
     internal static string TexturePath(string path) => path.EndsWith(".geo.json", StringComparison.OrdinalIgnoreCase)
         ? path[..^9] + ".png" : Path.ChangeExtension(path, ".png");
 
-    internal static void Fill(Scene3D scene, string path, double step, int longestEdge, CancellationToken token)
+    private static string? FindSkin(string path)
+    {
+        var expected = Path.GetFullPath(TexturePath(path));
+        if (File.Exists(expected)) return expected;
+        var root = Path.GetDirectoryName(expected)!;
+        var folders = new List<string> { root, Path.Combine(root, "skins"), Path.Combine(root, "textures"),
+            Path.Combine(root, "textures", "entity"), Path.Combine(root, "textures", "models") };
+        var directory = new DirectoryInfo(root);
+        if (directory.Parent?.Name.Equals("models", StringComparison.OrdinalIgnoreCase) == true &&
+            directory.Parent.Parent is { } pack)
+            folders.Add(Path.Combine(pack.FullName, "textures", "entity"));
+        foreach (var folder in folders)
+        {
+            var candidate = Path.Combine(folder, Path.GetFileName(expected));
+            if (File.Exists(candidate)) return candidate;
+        }
+        // A single differently named skin is unambiguous inside a dedicated model folder.
+        var images = folders.Take(5).Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.png")).Take(2).ToArray();
+        return images.Length == 1 && folders.Skip(1).Take(4).Any(folder => Path.GetDirectoryName(images[0]) == folder)
+            ? images[0] : null;
+    }
+
+    internal static void Fill(Scene3D scene, string path, double step, int longestEdge, CancellationToken token, Action<string> warn, Func<int, int, int, int, BlockState> match)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(step);
-        string skin = TexturePath(path);
-        var bitmap = OperatingSystem.IsWindowsVersionAtLeast(6, 1) && File.Exists(skin) ? Texture.Read(skin) : null;
+        string? skin = FindSkin(path);
+        var bitmap = OperatingSystem.IsWindowsVersionAtLeast(6, 1) && skin != null ? Texture.Read(skin) : null;
+        int missingColors = 0;
         var colorCache = new Dictionary<int, BlockState>();
         VoxelGridBounds? fittedBounds = null;
         var grid = new VoxelGrid("Bedrock blocks");
@@ -134,9 +172,10 @@ internal static class BedrockBlockRasterizer
             if (obj.Properties.TryGetValue("color", out var color) && VoxelColor.TryParseHex(color.ToString(), out var rgba))
             {
                 fallbackTransparent = rgba.A < .5;
-                fallback = MinecraftBlockColors.Nearest((int)Math.Round(rgba.R * 255),
-                    (int)Math.Round(rgba.G * 255), (int)Math.Round(rgba.B * 255));
+                fallback = match((int)Math.Round(rgba.R * 255),
+                    (int)Math.Round(rgba.G * 255), (int)Math.Round(rgba.B * 255), (int)Math.Round(rgba.A * 255));
             }
+            else if (exact is null && bitmap is null) missingColors++;
             if (exact is null && bitmap is null && fallbackTransparent) continue;
 
             foreach (var mesh in obj.Meshes)
@@ -208,10 +247,10 @@ internal static class BedrockBlockRasterizer
                                 }
                                 if (pixel.A < 128) continue;
                             }
-                            int rgbKey = pixel.ToArgb() & 0xffffff;
+                            int rgbKey = pixel.ToArgb();
                             if (!colorCache.TryGetValue(rgbKey, out state))
                             {
-                                state = MinecraftBlockColors.Nearest(pixel.R, pixel.G, pixel.B);
+                                state = match(pixel.R, pixel.G, pixel.B, pixel.A);
                                 if (colorCache.Count < 65536) colorCache.Add(rgbKey, state);
                             }
                         }
@@ -221,6 +260,8 @@ internal static class BedrockBlockRasterizer
             }
             obj.Meshes.Clear();
         }
+        if (missingColors > 0)
+            warn($"{missingColors} khối hình thiếu màu và texture, dùng stone. Đặt {Path.GetFileName(TexturePath(path))} cạnh mô hình hoặc trong skins, textures.");
         if (fittedBounds.HasValue) grid.Bounds = fittedBounds.Value;
         owner?.VoxelGrids.Add(grid);
     }

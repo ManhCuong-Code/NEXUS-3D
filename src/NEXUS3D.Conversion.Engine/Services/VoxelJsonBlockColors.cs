@@ -9,8 +9,10 @@ namespace NEXUS3D.Conversion.Engine.Services;
 
 internal static class VoxelJsonBlockColors
 {
-    public static void Apply(Scene3D scene, CancellationToken token)
+    public static void Apply(Scene3D scene, string path, CancellationToken token, Action<string> warn, Func<int, int, int, int, BlockState> match)
     {
+        var textures = new Dictionary<string, VoxelColor?>();
+        int missing = 0;
         var materials = scene.Materials.Materials.ToDictionary(m => m.Id);
         foreach (var node in scene.Graph.Traverse())
         {
@@ -44,10 +46,22 @@ internal static class VoxelJsonBlockColors
                                 rgba = new VoxelColor(c.R, c.G, c.B, c.A);
                                 hasColor = true;
                             }
+                            if (!hasColor && material.CustomProperties.TryGetValue("voxel.textureReference", out var texture))
+                            {
+                                string reference = texture.ToString();
+                                if (!textures.TryGetValue(reference, out var average))
+                                    textures[reference] = average = BedrockBlockRasterizer.MaterialColor(path, reference);
+                                if (average.HasValue)
+                                {
+                                    rgba = average.Value;
+                                    hasColor = true;
+                                }
+                            }
                         }
+                        if (!hasColor && opacity >= .5 && source.Namespace is "voxel" or "nexus") missing++;
                         state = rgba.A * opacity < .5 ? new BlockState("minecraft", "air") :
-                            hasColor ? MinecraftBlockColors.Nearest((int)Math.Round(rgba.R*255),
-                                (int)Math.Round(rgba.G*255), (int)Math.Round(rgba.B*255)) :
+                            hasColor ? match((int)Math.Round(rgba.R*255),
+                                (int)Math.Round(rgba.G*255), (int)Math.Round(rgba.B * 255), (int)Math.Round(rgba.A * opacity * 255)) :
                             source.Namespace is "voxel" or "nexus" ? new BlockState("minecraft", "stone") :
                             BlockStateParser.Parse(explicitId);
                     }
@@ -58,5 +72,6 @@ internal static class VoxelJsonBlockColors
                 grid.Palette = palette;
             }
         }
+        if (missing > 0) warn($"{missing} voxel thiếu màu và ảnh vật liệu, dùng stone.");
     }
 }

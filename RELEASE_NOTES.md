@@ -1,3 +1,9 @@
+# NEXUS-3D 1.3.0
+
+- Select a Minecraft Java JAR with version.json to match JSON colors against its block textures and write its DataVersion. CLI users can pass --minecraft-jar.
+- Compare texture pixels using Oklab, opacity and texture variation. Prefer full cubes and discover skins in common model subfolders.
+- Open ZIP, JAR and MCPACK resources for schematic previews, including legacy block texture folders.
+
 # NEXUS-3D 1.2.2
 
 - Apply the target schematic size after resolving voxel JSON colors. Preserve occupied volume across mixed colors when shrinking and keep the source offset.

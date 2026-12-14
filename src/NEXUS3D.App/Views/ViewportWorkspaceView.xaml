@@ -279,6 +279,7 @@
                                     <TextBlock Text="{Binding BlockWorkspace.TotalBlocks, StringFormat='{}{0:N0} blocks'}" FontSize="10" Foreground="#888898" HorizontalAlignment="Right" />
                                 </DockPanel>
                                 <Button Content="Chọn resource pack…" Command="{Binding SelectBlockPackCommand}" Margin="0,0,0,4" />
+                                <Button Content="Mở ZIP, JAR, MCPACK…" Command="{Binding OpenBlockArchiveCommand}" Margin="0,0,0,4" />
                                 <TextBox Text="{Binding BlockWorkspace.SearchFilter, UpdateSourceTrigger=PropertyChanged}"
                                          Background="#20202C" Foreground="#FFFFFF" BorderBrush="#3A3A4C" Padding="6,4" FontSize="11" Margin="0,0,0,4" />
                                 <DockPanel Margin="0,2">

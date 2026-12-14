@@ -159,6 +159,7 @@
                 </DockPanel>
             </Border>
 
+            <DockPanel Visibility="{Binding IsJavaSchematicTarget, Converter={StaticResource BoolToVis}}" Margin="0,0,0,5"><Button Command="{Binding ChooseMinecraftJarCommand}" Content="Minecraft Java (.jar)…" Padding="6,3" /><TextBox Margin="5,0,0,0" Text="{Binding MinecraftJar, UpdateSourceTrigger=PropertyChanged}" ToolTip="Chọn JAR phiên bản để so màu JSON → SCHEM. Xóa đường dẫn để dùng bảng mặc định." /></DockPanel>
             <!-- Java Edition Special Options -->
             <Border Background="#1C1C28" BorderBrush="#2F2F44" BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,6"
                     Visibility="{Binding IsJavaSchematicTarget, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">

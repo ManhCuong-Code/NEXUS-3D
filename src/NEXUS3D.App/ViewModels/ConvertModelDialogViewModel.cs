@@ -45,6 +45,21 @@ public sealed partial class ConvertModelDialogViewModel : ObservableObject
     [ObservableProperty]
     private int _schematicLongestEdge;
 
+    [ObservableProperty]
+    private string? _minecraftJar;
+
+    [RelayCommand]
+    private void ChooseMinecraftJar()
+    {
+        var picker = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Chọn phiên bản Minecraft Java",
+            InitialDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft", "versions"),
+            Filter = "Minecraft Java (*.jar)|*.jar"
+        };
+        if (picker.ShowDialog() == true) MinecraftJar = picker.FileName;
+    }
+
     partial void OnExportAsResourcePackChanged(bool value)
     {
         UpdateDefaultDestinationPath();
@@ -231,7 +246,7 @@ public sealed partial class ConvertModelDialogViewModel : ObservableObject
                 TargetFilePath: DestinationFilePath,
                 SourceFormat: SourceFormat,
                 TargetFormat: SelectedTarget.FormatType,
-                Options: new ConversionOptions { SchematicLongestEdge = SchematicLongestEdge });
+                Options: new ConversionOptions { MinecraftJar = MinecraftJar, SchematicLongestEdge = SchematicLongestEdge });
 
             var progress = new Progress<double>(p =>
             {
