@@ -1,136 +1,182 @@
-# NEXUS 3D – Universal 3D Model Converter & Editor
+# NEXUS-3D
 
-[![.NET 10 LTS](https://img.shields.io/badge/.NET-10.0%20LTS-512BD4)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20WPF-0078D4)](#)
-[![Architecture](https://img.shields.io/badge/Architecture-Clean%20Architecture%20%2B%20MVVM-10B981)](#)
-[![Stage](https://img.shields.io/badge/Stage-01%20Foundation%20Completed-3B82F6)](#)
+**NEXUS-3D** là ứng dụng Windows để xem, chỉnh sửa và chuyển đổi công trình Minecraft, mô hình Bedrock và Voxel JSON. Bạn có thể mở một công trình để xem từng block, chỉnh tư thế mô hình theo khớp rồi xuất sang schematic, hoặc dùng dòng lệnh để chuyển đổi cả thư mục.
 
-## 1. Giới Thiệu Dự Án (Introduction)
-**NEXUS 3D** là phần mềm Desktop chuyên nghiệp trên nền tảng Windows (WPF / .NET 10 LTS) được thiết kế để chuyển đổi, kiểm tra, chỉnh sửa và tối ưu hóa mô hình 3D đa định dạng — đặc biệt tập trung vào hệ sinh thái Voxel, Polygon Mesh và Block/Bone Hierarchy:
-- **Minecraft Schematic** (`.schem`, `.schematic`, `.litematic`)
-- **Voxel Cuboid JSON** (`.json`, `.voxel.json`)
-- **Bedrock Geometry JSON** (`.geo.json`)
+**Phiên bản 1.4.1** · Windows x64 · .NET 10 · [Giấy phép MIT](LICENSE)
 
-## 2. Mục Tiêu Dự Án (Project Objectives)
-- Cung cấp công cụ chuyển đổi hai chiều chính xác giữa lưới Voxel (Schematic) và cấu trúc hình hộp phân cấp (Voxel JSON / Bedrock Geometry).
-- Tối ưu hóa hình học tự động (Greedy Meshing, giảm đỉnh/mặt thừa, bảo toàn UV và Material).
-- Đảm bảo hiệu năng cao, kiến trúc tách biệt rõ ràng (**Clean Architecture**), dễ dàng mở rộng định dạng mới thông qua hệ thống **Plugin**.
+[Tải bản phát hành](https://github.com/ManhCuong-Code/NEXUS-3D/releases) · [Thay đổi theo phiên bản](RELEASE_NOTES.md) · [Tệp mẫu](tests/Fixtures) · [Tài liệu kỹ thuật](documentation)
 
-## 3. Công Nghệ Sử Dụng (Technology Stack)
+## Bắt đầu trên Windows
 
-| Thành phần | Công nghệ | Phiên bản |
-|---|---|---|
-| **Ngôn ngữ** | C# | C# 14 / .NET 10 |
-| **Framework** | .NET 10 LTS | `net10.0` / `net10.0-windows` |
-| **Giao diện Desktop** | WPF (Windows Presentation Foundation) | .NET 10 Windows Desktop |
-| **Kiến trúc** | Clean Architecture | Layered & Modular |
-| **UI Pattern** | MVVM (Model-View-ViewModel) | `CommunityToolkit.Mvvm` 8.4.2 |
-| **Dependency Injection** | Microsoft Extensions DI | `Microsoft.Extensions.DependencyInjection` 10.0.14 |
-| **Logging** | Microsoft Extensions Logging + File Provider | `Microsoft.Extensions.Logging` 10.0.14 |
-| **Database** | SQLite (WAL Mode, Schema Migrations) | `Microsoft.Data.Sqlite` 10.0.14 |
-| **JSON Serialization** | System.Text.Json | Built-in .NET 10 |
-| **Testing** | xUnit + Visual Studio Runner | `xunit` 2.9.3 |
+Chọn gói phù hợp trong trang phát hành. Các gói Windows x64 đã kèm .NET runtime.
 
-## 4. Kiến Trúc Hệ Thống (System Architecture)
+| Gói | Cách dùng |
+| --- | --- |
+| Bộ cài `.exe` | Chạy bộ cài, chọn thành phần cần dùng rồi mở **NEXUS-3D** từ Start Menu. |
+| `NEXUS-3D-Portable-*.zip` | Giải nén toàn bộ gói vào một thư mục rồi chạy `NEXUS3D.App.exe`. |
+| `nexus3d-cli-*.zip` | Giải nén, mở PowerShell trong thư mục đó và chạy `.\nexus3d.exe --help`. |
 
-NEXUS 3D tuân thủ nghiêm ngặt nguyên tắc **Clean Architecture**:
+### Thử với một công trình mẫu
 
-1. **`NEXUS3D.Shared`**: Hằng số hệ thống (`AppConstants`), `OperationResult<T>`, `Guard` clauses, bộ định dạng dung lượng/thời gian. Không phụ thuộc vào bất kỳ project nào khác.
-2. **`NEXUS3D.Domain`**: Chứa các thực thể cốt lõi (`ModelDocumentSummary`, `ConversionHistoryRecord`, `RecentFileEntry`, `ConversionProfile`, `ExportConfiguration`, `AppSettingEntry`, `PluginRegistration`), Value Objects (`Vector3DValue`, `BoundingBox3D`), quy tắc nghiệp vụ (`ConversionDomainRules`) và các Repository Interfaces. Không phụ thuộc vào WPF, SQLite hay Infrastructure.
-3. **`NEXUS3D.Formats.*`** (`Abstractions`, `Schematic`, `VoxelJson`, `BedrockGeometry`): Định nghĩa hợp đồng `IFormatDescriptor`, `IModelFormatParser`, `IModelFormatExporter`, `IFormatRegistry` và bộ mô tả cho từng định dạng 3D.
-4. **`NEXUS3D.Engine` / `NEXUS3D.Rendering` / `NEXUS3D.PluginSystem`**: Định nghĩa các hợp đồng và trạng thái nền tảng cho pipeline chuyển đổi (`IConversionPipeline`), điều khiển góc nhìn 3D (`IViewportController`), và quản lý plugin (`IPluginCatalogService`).
-5. **`NEXUS3D.Application`**: Điều phối các Use Case (`DashboardService`, `ConverterPreparationService`, `FileManagerService`, `SettingsService`, `NotificationService`) và kiểm tra tính hợp lệ (`PrepareConversionRequestValidator`).
-6. **`NEXUS3D.Infrastructure`**: Triển khai hạ tầng kỹ thuật gồm:
-   - **Logging**: `LogFileProvider`, `AppLogger`, `LogConfiguration`, `ExceptionLogger` (ghi file theo ngày, tự động ẩn thông tin nhạy cảm, ghi đầy đủ StackTrace).
-   - **Persistence (SQLite)**: `DatabaseConfiguration`, `SqliteConnectionFactory`, `DatabaseSchemaMigrator`, `DatabaseInitializer` và 6 SQLite Repositories.
-   - **FileSystem, Configuration & Caching**: `ApplicationPathsService`, `JsonConfigurationStore`, `InMemoryCacheService`, `FormatRegistry`.
-7. **`NEXUS3D.App`**: Ứng dụng giao diện WPF theo mẫu MVVM (`MainWindowViewModel`, `DashboardViewModel`, `ConverterViewModel`, `FileManagerViewModel`, `SettingsViewModel`), khởi tạo DI qua `AppBootstrapper` / `ServiceRegistration` / `DependencyConfig`.
+1. Mở **3D Editor**, chọn **+ Open Model** hoặc nhấn `Ctrl+O`. Nếu đã tải mã nguồn, dùng [ngôi nhà Sponge v2](tests/Fixtures/SpongeV2/small_house_v2.schem).
+2. Nhấn `Home` để đưa toàn bộ công trình vào khung nhìn. Chọn một block để xem tọa độ, mã định danh và trạng thái trong bảng bên trái.
+3. Chọn **Chọn resource pack…** để nạp thư mục tài nguyên, hoặc **Mở ZIP, JAR, MCPACK…** để nạp trực tiếp tệp nén.
+4. Chọn **Convert This Model…**, chọn định dạng đích và đường dẫn đầu ra, xem cảnh báo rồi nhấn **Convert Now**. Khi xuất sang Bedrock, giữ `.geo.json` và ảnh `.png` đi kèm trong cùng thư mục.
 
-## 5. Cấu Trúc Thư Mục (Directory Structure)
+## Định dạng và dữ liệu được giữ lại
 
-```text
-NEXUS-3D/
-├── NEXUS-3D.sln
-│
-├── src/
-│   ├── NEXUS3D.App/                        # WPF UI, ViewModels, Views, Controls, Themes, Bootstrapper
-│   ├── NEXUS3D.Application/                # Use Cases, Application Interfaces, DTOs, Validators
-│   ├── NEXUS3D.Domain/                     # Core Entities, Value Objects, Rules, Repository Contracts
-│   ├── NEXUS3D.Infrastructure/             # File Logging, SQLite Persistence, JSON Config, Cache
-│   ├── NEXUS3D.Formats.Abstractions/       # Format Parser/Exporter/Registry Contracts
-│   ├── NEXUS3D.Formats.Schematic/          # Schematic (.schem/.schematic/.litematic) Contracts
-│   ├── NEXUS3D.Formats.VoxelJson/          # Voxel Cuboid JSON (.json) Contracts
-│   ├── NEXUS3D.Formats.BedrockGeometry/    # Bedrock Geometry (.geo.json) Contracts
-│   ├── NEXUS3D.Engine/                     # Conversion Pipeline Foundation
-│   ├── NEXUS3D.Rendering/                  # 3D Viewport Controller Foundation
-│   ├── NEXUS3D.PluginSystem/               # Plugin Architecture Contracts & Catalog
-│   └── NEXUS3D.Shared/                     # Guards, OperationResult, Helpers, Constants
-│
-├── tests/
-│   ├── NEXUS3D.Domain.Tests/               # Unit tests for Domain rules & entities
-│   ├── NEXUS3D.Parser.Tests/               # Unit tests for Format descriptors & registry
-│   ├── NEXUS3D.Engine.Tests/               # Unit tests for Engine & Rendering contracts
-│   ├── NEXUS3D.Integration.Tests/          # Integration tests for DI, SQLite, Logging, MVVM
-│   └── NEXUS3D.Performance.Tests/          # Performance benchmarks for Cache & Infrastructure
-│
-├── plugins/                                # External plugin drop-in directory
-├── samples/                                # Sample 3D model files for testing
-├── documentation/                          # Technical architecture & stage documentation
-├── scripts/                                # Build & verification automation scripts
-├── build/                                  # Build configuration & packaging metadata
-├── .gitignore
-├── README.md
-└── LICENSE
+| Định dạng | Tệp | Dữ liệu chính |
+| --- | --- | --- |
+| [Sponge v2](documentation/formats/sponge-v2.md) và [Sponge v3](documentation/formats/sponge-v3.md) | `.schem` | Kích thước, độ lệch vị trí, bảng block, trạng thái và dữ liệu block entity. |
+| [Legacy MCEdit](documentation/formats/legacy-schematic.md) | `.schematic` | ID số, metadata và `AddBlocks`. Một số block hiện đại thiếu ID tương ứng trong bản cũ. |
+| [Bedrock Geometry](documentation/formats/bedrock-geometry-specification.md) | `.geo.json` | Phân cấp xương, khối hộp, điểm xoay, góc xoay và tọa độ UV. Ảnh skin được nạp riêng. |
+| [Voxel JSON](documentation/formats/voxel-json-specification.md) | `.voxel.json`, `.json` | Lưới voxel NEXUS, danh sách voxel thưa và mô hình khối hộp Minecraft dùng `elements`. |
+
+Với tệp `.json` thông thường, ứng dụng đọc nội dung để phân biệt Bedrock và Voxel JSON. Khi đặt tên tệp đầu ra, dùng `.geo.json` cho Bedrock và `.voxel.json` cho voxel để thể hiện rõ định dạng.
+
+- **Bedrock → schematic** tạo công trình tĩnh từ tư thế đang chọn. Các khớp và UV được dùng để xác định hình dạng, màu block. Hãy giữ bản `.geo.json` và skin để chỉnh khớp về sau.
+- **Schematic → Bedrock** tạo hình học và một ảnh PNG chứa bảng màu block. Chi tiết bề mặt trong resource pack dùng để xem trước có thể khác ảnh màu xuất ra.
+- **Voxel JSON** giữ riêng các khối `elements` có cùng điểm `from`. Với danh sách `voxels`, mặc định phần tử cuối được giữ khi nhiều voxel trùng tọa độ trên cùng lớp. Ứng dụng cảnh báo khi số phần tử nạp được thấp hơn số khai báo.
+
+Bản 1.4.1 chưa hỗ trợ mở trực tiếp `.litematic`, dự án `.bbmodel` hoặc Wavefront OBJ/MTL. Hãy xuất công trình Litematica thành `.schem` và xuất mô hình Bedrock từ Blockbench thành `.geo.json` kèm skin PNG.
+
+## Xem và chỉnh sửa mô hình
+
+### Skin Bedrock và tư thế khớp
+
+Với mô hình `ThangMay.geo.json`, đặt `ThangMay.png` cạnh tệp JSON. Nếu skin nằm ở nơi khác, mở **Geometry Diagnostics → Chọn ảnh skin PNG…**. Dùng ảnh gốc theo đúng bố cục UV của mô hình. Một skin 256×256 có thể chứa nhiều vùng ảnh cho các mặt khác nhau.
+
+Chọn khớp trong cây xương, chỉnh góc **X**, **Y**, **Z** và dùng **Đặt lại khớp** để khôi phục góc ban đầu. Chọn **Xuất tư thế hiện tại → .schem** để chuyển tư thế đang hiển thị thành công trình. Khi đích là Bedrock, hộp thoại chuyển đổi cũng cho phép đóng gói **Bedrock Resource Pack (.mcpack)**.
+
+### Hình dạng và texture của từng block
+
+Tệp schematic lưu block và trạng thái của chúng. Để hiển thị các chi tiết như bậc thang, nửa khối và texture từng mặt, chọn resource pack phù hợp với phiên bản công trình.
+
+- Với gói Java, chọn thư mục chứa `assets/`. Bộ dựng hình đọc `blockstates`, `models` và `textures` theo namespace. Ví dụ, một nửa khối cao 8 đơn vị trên lưới 16 đơn vị sẽ chiếm nửa chiều cao block.
+- Với gói texture kiểu cũ, ứng dụng cũng nhận thư mục `textures/blocks/`. Mức độ chi tiết phụ thuộc vào mô hình và ảnh có trong gói.
+- Để mở mô hình nằm trong `.mcpack`, giải nén gói rồi mở tệp `.geo.json` trong `models/entity/`. Nút **Mở ZIP, JAR, MCPACK…** trong bảng schematic dùng để nạp tài nguyên hiển thị.
+
+### Kích thước và màu khi xuất schematic
+
+Trong **Schematic longest edge (blocks)**, đặt `0` để dùng kích thước mặc định hoặc chọn `1–512` để ấn định số block trên cạnh dài nhất. Hai cạnh còn lại được điều chỉnh theo tỷ lệ. Khi thu nhỏ, các chi tiết mỏng có thể cùng rơi vào một ô.
+
+Khi chuyển Bedrock hoặc Voxel JSON sang `.schem`, tùy chọn **Minecraft Java (.jar)…** dùng texture của phiên bản Java để chọn block gần màu và lấy `DataVersion` từ trường `world_version` trong `version.json`. Để trống đường dẫn nếu muốn dùng bảng màu mặc định.
+
+### Điều khiển khung nhìn 3D
+
+| Thao tác | Chuột hoặc phím |
+| --- | --- |
+| Dịch khung nhìn lên, xuống, trái, phải | Giữ chuột phải và kéo |
+| Xoay góc nhìn | Giữ chuột giữa và kéo, hoặc `Alt` + kéo chuột trái |
+| Phóng to, thu nhỏ | Lăn bánh xe chuột |
+| Đưa toàn cảnh hoặc phần đang chọn vào khung | `Home` hoặc `F` |
+| Đặt lại camera | `0` |
+| Nhìn từ trước, bên phải, phía trên | `1`, `3`, `7` |
+| Chuyển giữa phối cảnh và trực giao | `5` |
+| Chọn, di chuyển, xoay, đổi tỷ lệ, chỉnh tâm xoay | `Q`, `W`, `E`, `R`, `T` |
+| Hoàn tác, làm lại, bỏ chọn | `Ctrl+Z`, `Ctrl+Y`, `Esc` |
+
+## Dòng lệnh
+
+Giao diện Windows xử lý từng mô hình. Dùng lệnh `batch` khi cần chuyển đổi cả thư mục. Các ví dụ PowerShell dưới đây chạy từ thư mục gốc của mã nguồn sau khi build bản Release. Nếu dùng gói CLI đã giải nén, đặt `$cli` thành đường dẫn đến `nexus3d.exe` và thay đường dẫn tệp mẫu bằng tệp của bạn.
+
+```powershell
+$cli = '.\src\Nexus3D.CLI\bin\Release\net10.0\nexus3d.exe'
+& $cli --version
+& $cli formats list
+& $cli --help
 ```
 
-## 6. Hướng Dẫn Cài Đặt, Build và Chạy Ứng Dụng
+### Chuyển một tệp
 
-### Yêu cầu môi trường (Prerequisites)
-- Hệ điều hành: **Windows 10 / Windows 11 (x64)**
-- SDK: **.NET 10.0 SDK** (`10.0.100` trở lên, bao gồm Windows Desktop Workload)
-- IDE khuyến nghị: **Visual Studio 2022 / 2026** hoặc **JetBrains Rider** / **VS Code**
+```powershell
+# Tạo house.geo.json và house.png
+& $cli convert -i .\tests\Fixtures\SpongeV2\small_house_v2.schem -o .\exports\house.geo.json
 
-### Khôi phục package (Restore)
+# Chuyển lại thành schematic có cạnh dài nhất 32 block
+& $cli convert -i .\exports\house.geo.json -o .\exports\house-32.schem --schem-size 32
+```
+
+Lệnh `convert` suy ra định dạng đích từ tên tệp sau `-o`. Thêm `--minecraft-jar "C:\Minecraft\versions\1.21.1\1.21.1.jar"` nếu muốn dùng bảng màu của một phiên bản Java có trên máy. Chỉ thêm `--overwrite` khi muốn thay thế tệp đích đã tồn tại. Nếu ảnh PNG cùng tên có nội dung khác, chọn tên đầu ra mới để giữ ảnh cũ.
+
+### Chuyển nhiều tệp
+
+```powershell
+& $cli batch -i .\tests\Fixtures\SpongeV3 -o .\exports\batch -f geo.json -e .schem --parallel 2 --json-report .\exports\batch.json
+& $cli jobs list --limit 10
+```
+
+Bộ xử lý quét cả thư mục con và ghi kết quả vào một thư mục đích. Dùng `-f schem`, `-f geo.json` hoặc `-f voxel.json` để đặt đuôi tệp. Chọn thư mục đầu ra nằm ngoài thư mục nguồn và kiểm tra các tệp trùng tên trước khi chạy. Thêm `--stop-on-error` nếu muốn dừng ngay khi một tệp lỗi.
+
+Trong PowerShell, kiểm tra `$LASTEXITCODE` ngay sau lệnh. Mã `0` nghĩa là thành công, `2` là sai tham số, `3` là đầu vào không hợp lệ, `4` là lỗi chuyển đổi, `5` là một phần tác vụ hàng loạt thất bại, `6` là đã hủy và `1` là lỗi khác.
+
+## Xử lý sự cố
+
+| Triệu chứng | Cách kiểm tra |
+| --- | --- |
+| Mô hình Bedrock màu xám | Đối chiếu **Total Cubes**, **Cubes With UV** và **Textures Found**. Nếu đã đủ khối nhưng thiếu ảnh, chọn lại skin PNG. |
+| Công trình chỉ có màu đơn hoặc thiếu chi tiết | Xem danh sách block thiếu tài nguyên, kiểm tra thư mục gốc của pack và phiên bản block. |
+| Hiện cảnh báo nạp được `2/3` phần tử | Di chuột lên cảnh báo để xem chi tiết. Ví dụ, `$.elements[2].to` chỉ tọa độ kết thúc của phần tử thứ ba. Sửa tệp nguồn rồi mở lại. |
+| Camera quá gần hoặc mô hình nằm ngoài màn hình | Nhấn `Home` để lấy toàn cảnh, sau đó chọn đối tượng và nhấn `F`. |
+| Cần tra cứu lỗi hoặc cấu hình | Mở `%LOCALAPPDATA%\NEXUS3D\` để xem `Logs\`, `nexus3d.settings.json` và cơ sở dữ liệu `nexus3d.sqlite`. |
+
+## Phát triển từ mã nguồn
+
+Dùng **Windows x64**, **.NET 10 SDK** và PowerShell. Chạy từ thư mục chứa [NEXUS-3D.sln](NEXUS-3D.sln).
+
 ```powershell
 dotnet restore NEXUS-3D.sln
+dotnet build NEXUS-3D.sln -c Release --no-restore
+dotnet run --project .\src\NEXUS3D.App\NEXUS3D.App.csproj -c Release --no-build
 ```
 
-### Build dự án (Debug & Release)
+Để cài bản build cho tài khoản Windows hiện tại, chạy `.\scripts\install.ps1`. [Script cài đặt](scripts/install.ps1) mặc định dùng `%LOCALAPPDATA%\Programs\NEXUS-3D\`, tạo lối tắt Desktop và Start Menu, rồi thêm thư mục CLI vào `PATH` của người dùng. Mở cửa sổ PowerShell mới để gọi `nexus3d` trực tiếp.
+
+### Kiến trúc
+
+Các bộ đọc chuyển tệp nguồn thành [Universal Scene Model (USM)](documentation/USM_SPECIFICATION.md). Cùng một cảnh `Scene3D` có thể được đưa vào khung nhìn để chỉnh sửa hoặc chuyển qua bộ xuất. Nhờ đó, khi gặp lỗi thiếu chi tiết, có thể đối chiếu dữ liệu ở ba thời điểm — sau khi đọc, khi dựng hình và sau khi mở lại tệp xuất.
+
+| Khu vực trong kho mã | Trách nhiệm |
+| --- | --- |
+| [NEXUS3D.App](src/NEXUS3D.App) và [Nexus3D.CLI](src/Nexus3D.CLI) | Giao diện WPF theo MVVM và các lệnh tự động hóa. |
+| [Application](src/NEXUS3D.Application), [Domain](src/NEXUS3D.Domain), [Shared](src/NEXUS3D.Shared) | Điều phối mở tệp, quản lý phiên làm việc, cấu trúc cảnh, toán học và kiểu kết quả. |
+| [Formats.Abstractions](src/NEXUS3D.Formats.Abstractions), [Schematic](src/NEXUS3D.Formats.Schematic), [VoxelJson](src/NEXUS3D.Formats.VoxelJson), [BedrockGeometry](src/NEXUS3D.Formats.BedrockGeometry) | Nhận diện định dạng, đọc, kiểm tra, ánh xạ sang USM và ghi tệp. |
+| [Conversion.Engine](src/NEXUS3D.Conversion.Engine), [Voxelization.Engine](src/NEXUS3D.Voxelization.Engine), [Conversion.Batch](src/NEXUS3D.Conversion.Batch) | Lập kế hoạch chuyển đổi, lấy mẫu màu, tạo voxel, đổi kích thước và chạy hàng loạt. |
+| [Rendering](src/NEXUS3D.Rendering) và [Editor.Engine](src/NEXUS3D.Editor.Engine) | Dựng hình, camera, chọn đối tượng, biến đổi và hoàn tác. |
+| [Infrastructure](src/NEXUS3D.Infrastructure) | Lưu cấu hình, nhật ký, lịch sử SQLite và đăng ký định dạng. |
+| [Plugin.SDK](src/NEXUS3D.Plugin.SDK) và [PluginSystem](src/NEXUS3D.PluginSystem) | Hợp đồng mở rộng, nạp và quản lý vòng đời plugin. |
+
+### Kiểm thử
+
 ```powershell
-# Build cấu hình Debug
-dotnet build NEXUS-3D.sln -c Debug
+# Kiểm thử phần đọc, ghi JSON và khung nhìn
+dotnet test .\tests\NEXUS3D.VoxelJson.Tests -c Release
+dotnet test .\tests\NEXUS3D.Rendering.Integration.Tests -c Release
 
-# Build cấu hình Release
-dotnet build NEXUS-3D.sln -c Release
+# Toàn bộ solution theo cấu hình của quy trình phát hành
+dotnet test NEXUS-3D.sln -c Release -m:1 --blame-hang-timeout 3m -- xUnit.ParallelizeTestCollections=false
 ```
 
-### Chạy bộ kiểm thử tự động (Run Tests)
+Thư mục [tests/Fixtures](tests/Fixtures) có mẫu Sponge v2/v3, MCEdit, Bedrock, Voxel JSON và dữ liệu cố ý làm hỏng để kiểm tra lỗi. Khi sửa bộ đọc hoặc ghi, hãy đối chiếu số phần tử, vị trí, kích thước và thuộc tính sau một vòng mở → xuất → mở lại.
+
+### Plugin và đóng gói
+
+Tham khảo [plugin RawVox mẫu](plugins/NEXUS3D.Sample.Plugin), [manifest](plugins/NEXUS3D.Sample.Plugin/manifest.json) và [tài liệu Plugin SDK](documentation/formats/plugin-sdk-architecture.md). Dùng `nexus3d plugins list` để xem plugin đã cài. Trình quản lý plugin dùng `%APPDATA%\NEXUS-3D\plugins\` và `%APPDATA%\NEXUS-3D\PluginData\`.
+
+**Trước khi đóng gói**, chuyển các bản phát hành cần giữ ra khỏi `dist/`. [Script đóng gói](scripts/package-release.ps1) xóa và tạo lại thư mục này.
+
 ```powershell
-dotnet test NEXUS-3D.sln -c Release
+.\scripts\package-release.ps1 -Configuration Release -Runtime win-x64 -Version 1.4.1
 ```
 
-### Chạy ứng dụng WPF Desktop (Run Application)
-```powershell
-dotnet run --project src/NEXUS3D.App/NEXUS3D.App.csproj
-```
-> Dữ liệu runtime (SQLite database `nexus3d.sqlite` và thư mục `Logs/`) được khởi tạo tự động tại `%LocalAppData%\NEXUS3D\`.
+Kết quả gồm ZIP portable, ZIP CLI, gói SDK NuGet, plugin mẫu và `SHA256SUMS.txt`. Nếu máy có Inno Setup, script tạo thêm bộ cài từ [nexus3d_setup.iss](installer/nexus3d_setup.iss). [GitHub Actions](.github/workflows/release.yml) chạy kiểm thử, đóng gói và phát hành khi đẩy thẻ `v*` hoặc khi chạy thủ công với một thẻ có sẵn.
 
-## 7. Trạng Thái Phát Triển & Lộ Trình 12 Giai Đoạn (12-Stage Roadmap)
+## Tài liệu tham khảo
 
-| Giai đoạn | Tên Giai Đoạn | Nội dung trọng tâm | Trạng thái |
-|---|---|---|---|
-| **Giai đoạn 01** | **Foundation** | Khởi tạo Solution, Clean Architecture, MVVM, DI, File Logging, SQLite, UI khung chính | **Hoàn thành (100%)** |
-| **Giai đoạn 02** | **Core 3D Domain & IR** | Xây dựng cấu trúc dữ liệu trung gian (Intermediate Representation) cho Voxel, Mesh và Bone/Cube | Chưa triển khai |
-| **Giai đoạn 03** | **Schematic & Voxel Parser** | Triển khai bộ đọc/ghi NBT, `.schem`, `.schematic`, `.litematic` | Chưa triển khai |
-| **Giai đoạn 05** | **3D Viewport & Rendering** | Tích hợp khung nhìn 3D tăng tốc phần cứng (Camera Orbit/Pan/Zoom, Grid, Wireframe/Textured) | Chưa triển khai |
-| **Giai đoạn 06** | **Voxel JSON & Bedrock Geometry** | Triển khai parser/exporter cho Java Block/Item `.json` và Bedrock `.geo.json` | Chưa triển khai |
-| **Giai đoạn 07** | **Mesh Optimization & Greedy Meshing** | Thuật toán tối ưu hóa bề mặt Voxel sang Mesh và rút gọn đa giác | Chưa triển khai |
-| **Giai đoạn 08** | **Voxelization Engine** | Thuật toán chuyển đổi chiều ngược từ Polygon Mesh sang Voxel/Cuboid | Chưa triển khai |
-| **Giai đoạn 09** | **Interactive 3D Editor Tools** | Công cụ biến đổi Translate/Rotate/Scale, chỉnh sửa Pivot, Bone và Texture | Chưa triển khai |
-| **Giai đoạn 10** | **Batch Processing & CLI** | Chuyển đổi hàng loạt đa luồng, hàng đợi ưu tiên và giao diện dòng lệnh | Chưa triển khai |
-| **Giai đoạn 11** | **Plugin SDK & Extension Hub** | Cho phép nạp động các định dạng 3D bên thứ ba qua Plugin Assembly | Chưa triển khai |
-| **Giai đoạn 12** | **Packaging, Profiling & Release** | Tối ưu bộ nhớ cho mô hình lớn, đóng gói bộ cài đặt và phát hành chính thức | Chưa triển khai |
+- [Kiến trúc dự án](documentation/ARCHITECTURE.md) · [Quy trình chuyển đổi](documentation/formats/conversion-engine-architecture.md)
+- [Cấu trúc NBT](documentation/formats/nbt-format.md) · [Giải mã palette](documentation/algorithms/palette-decoding.md) · [Ánh xạ block state](documentation/algorithms/blockstate-mapping.md)
+- [Dựng hình](documentation/formats/rendering-engine-architecture.md) · [Trình chỉnh sửa 3D](documentation/formats/interactive-3d-editor-architecture.md) · [Xử lý hàng loạt](documentation/formats/batch-processing-cli-architecture.md)
 
-## 8. Bản Quyền (License)
-Dự án được phân phối dưới giấy phép [MIT License](LICENSE).
+## Giấy phép
 
+NEXUS-3D được phân phối theo [giấy phép MIT](LICENSE). Bản quyền © 2026 ManhCuong-Code và các cộng tác viên NEXUS 3D.
